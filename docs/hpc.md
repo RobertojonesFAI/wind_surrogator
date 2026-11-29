@@ -96,7 +96,29 @@ PROJECT=$PROJECT SNAPSHOT=b1 EXTRA_CONFIG=config/global.yaml \
   PyTorch builds for CUDA 13 no longer support the older P100 and V100.
 - **Time limit.** A checkpoint is written every epoch. Submit the same command again to
   resume, or chain it with `--dependency=afterany:<jobid>`.
-- **Epochs.** `EPOCHS` defaults to 25; the config's 120 was set for ~1,200 cases.
+- **Snapshot, then training.** Chain the two, so training starts only once the snapshot is
+  complete (started earlier, it stops with "no finished snapshot"):
+
+  ```bash
+  SNAP=$(PROJECT=$PROJECT TAG=b2 sbatch --parsable -p short hpc/snapshot_dataset.sh)
+  PROJECT=$PROJECT SNAPSHOT=b2 EXTRA_CONFIG=config/global.yaml \
+    sbatch -p gpu -t 1-00:00:00 -d afterok:$SNAP hpc/train_gpu.slurm
+  ```
+
+  Submit each snapshot once: a second job with the same `TAG` stops instead of writing the
+  same files. A snapshot only holds the cases finished when it was made; for newer cases,
+  make a new one with a new `TAG`.
+- **Epochs.** `EPOCHS` defaults to 100. Best validation loss on snapshot `b1` (24,598
+  training cases, one L40, ~2 min per epoch):
+
+  | Epochs | Best val loss | GPU time |
+  |---|---|---|
+  | 25 | 0.347 | ~50 min |
+  | 100 | 0.320 | ~3.3 h |
+  | 300 | 0.316 | ~10 h |
+
+  Past ~100 epochs the training loss keeps falling while the validation loss stays flat: the
+  model mostly learns the training cases by heart. More cases help more than more epochs.
 - **Backup / Colab.** The snapshot `.tar` files are the copy for Google Drive
   (`rclone copy $PROJECT/snapshots/b1 gdrive:windsurrogate/global/snapshots/b1 -P`). On
   Colab, copy them to local disk and extract them there instead of copying single files.

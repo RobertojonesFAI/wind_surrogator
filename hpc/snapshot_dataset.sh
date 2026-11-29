@@ -23,11 +23,18 @@ TAG="${TAG:-$(date +%Y%m%d)}"
 SRC="$PROJECT/dataset"
 OUT="$PROJECT/snapshots/$TAG"
 
-if [ -e "$OUT/MANIFEST.txt" ]; then
-  echo "snapshot $OUT already exists; choose another TAG" >&2
+mkdir -p "$PROJECT/snapshots"
+# mkdir without -p is atomic: a second job with the same TAG stops here instead of writing
+# the same .tar files at the same time (which corrupts them).
+if ! mkdir "$OUT" 2>/dev/null; then
+  if [ -e "$OUT/MANIFEST.txt" ]; then
+    echo "snapshot $OUT already exists; choose another TAG" >&2
+  else
+    echo "$OUT exists without MANIFEST.txt: another job is writing it, or one was stopped." >&2
+    echo "If no job is writing it, delete it and submit again." >&2
+  fi
   exit 1
 fi
-mkdir -p "$OUT"
 
 total=0
 for split in train val test; do

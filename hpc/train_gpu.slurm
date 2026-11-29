@@ -16,7 +16,7 @@
 #   SNAPSHOT      snapshot tag, e.g. b1
 #   RUN           checkpoint folder name (default: the snapshot tag)
 #   EXTRA_CONFIG  YAML merged after hpc/cluster.yaml, e.g. config/global.yaml
-#   EPOCHS        default 25 (config default 120 was set for ~1,200 cases)
+#   EPOCHS        default 100 (on ~25,000 cases: 25 epochs clearly worse, 300 barely better)
 #   ENV_NAME      micromamba env with PyTorch (default ml, see hpc/setup_ml_env.sh)
 #   EXTRA_SET     more overrides, e.g. "--set train.batch_size=16"
 #SBATCH -J windtrain
@@ -33,7 +33,7 @@ set -euo pipefail
 PROJECT="${PROJECT:?set PROJECT}"
 SNAPSHOT="${SNAPSHOT:?set SNAPSHOT (tag of hpc/snapshot_dataset.sh)}"
 RUN="${RUN:-$SNAPSHOT}"
-EPOCHS="${EPOCHS:-25}"
+EPOCHS="${EPOCHS:-100}"
 ENV_NAME="${ENV_NAME:-ml}"
 SNAP="$PROJECT/snapshots/$SNAPSHOT"
 CKDIR="$PROJECT/checkpoints/$RUN"
