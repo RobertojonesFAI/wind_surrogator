@@ -117,10 +117,17 @@ PROJECT=$PROJECT SNAPSHOT=b1 EXTRA_CONFIG=config/global.yaml \
   | `b1` | 24,598 | 100 | ~3.3 h | 0.0615 | 0.096 | 0.73 |
   | `b1` | 24,598 | 300 | ~10 h | 0.0583 | 0.087 | 0.76 |
   | `b2` | 31,645 | 100 | ~4.2 h | 0.0571 | 0.092 | 0.75 |
+  | `b2` | 31,645 | 300, `best.pt` (epoch 158) | ~12.9 h | 0.0552 | 0.086 | 0.77 |
+  | `b2` | 31,645 | 300, `last.pt` (epoch 299) | ~12.9 h | 0.0559 | 0.083 | 0.77 |
 
   More cases and more epochs both help. The validation loss printed during training hardly
-  moved past 100 epochs (0.320 to 0.316) while the test error of u at 10 m fell by 9 %, so
-  compare models on a common test split, not with the validation loss:
+  moved past 100 epochs (0.320 to 0.316 on `b1`) while the test error of u at 10 m fell by
+  9 %. `best.pt` is the epoch with the lowest validation loss, which a few extreme
+  validation cases decide: on `b2` it was epoch 158, yet the last epoch has a lower u, w
+  and recirculation error at every height (only k and the total loss are slightly worse).
+  To evaluate the last epoch, copy `last.pt` as `best.pt` into a folder of its own under
+  `checkpoints/` once training has ended, and name that folder in `RUNS`. Compare models on a
+  common test split, not with the validation loss:
 
   ```bash
   PROJECT=$PROJECT SNAPSHOT=b2 RUNS="b1_e300 b2" EXTRA_CONFIG=config/global.yaml \
