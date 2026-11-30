@@ -29,7 +29,7 @@ from windsurrogate.config import load_config  # noqa: E402
 SITES = {
     "valle_de_bravo": ("Valle de Bravo, Mexico", 19.180, -100.130),
     "annecy": ("Annecy, France", 45.840, 6.200),
-    "king_mountain": ("King Mountain, Idaho, USA", 43.770, -113.360),
+    "king_mountain": ("King Mountain, Idaho, USA", 43.767, -113.293),
 }
 DIRECTIONS = (0.0, 90.0, 180.0, 270.0)
 DIR_NAMES = {0.0: "N", 90.0: "E", 180.0: "S", 270.0: "W"}
