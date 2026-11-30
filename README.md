@@ -14,7 +14,26 @@ DEM (USGS 3DEP) ─► master DEM in UTM ─► cases (centre, wind direction, z
 
 ## Status
 
-**v1** (neutral atmosphere, 50 m resolution) is trained on 1,217 OpenFOAM cases over two regions of Idaho: Cervidae Peak / Boise Front, and the Lost River Range. The full dataset of 2,000 cases is being completed.
+**Worldwide model** (same physics as v1, terrain from every continent, roughness map from land cover) is being trained on Borah. The dataset keeps growing on 8 CPU nodes (~110 cases per hour, from a queue of 200,000 cases); training reads frozen snapshots of it on one L40S GPU. The latest snapshot, `b2`, has ~35,200 finished cases, 29 times as many as v1 (31,645 train, 1,866 validation, 1,724 test).
+
+Test split of `b2` (terrain blocks never used for training), model trained 100 epochs on `b2`:
+
+| Height above ground | RMSE of u / U_in | Recirculation IoU |
+|---|---|---|
+| 10 m | 0.092 | 0.75 |
+| 50 m | 0.077 | 0.71 |
+| 100 m | 0.073 | 0.68 |
+| 200 m | 0.070 | 0.63 |
+| 400 m | 0.068 | 0.54 |
+
+- **Skill vs. "flat terrain": 0.957.** The numbers are not directly comparable with v1 below: these are worldwide test cases with varying roughness, v1 is Idaho validation cases with uniform roughness.
+- **Steep terrain is the hard part.** The u error at 10 m is 2–4 % with less than 400 m of relief and ~14 % above 2,500 m.
+- **A few cases dominate the error.** The 10 % of cases whose CFD never settled (label = average of an oscillating solution) make up ~44 % of the test error. On the steady cases alone the loss is 0.036, against 0.057 overall.
+- **More data and more epochs both help.** On the same test cases, 29 % more cases cut the loss by 7 % at 100 epochs, and 300 epochs instead of 100 cut the u error at 10 m by 9 %. A 300-epoch model on `b2` is training; the next snapshot will have ~45,000 cases.
+
+Details in [docs/global.md](docs/global.md) (dataset) and [docs/hpc.md](docs/hpc.md) (training on Borah).
+
+**v1** (neutral atmosphere, 50 m resolution) is trained on 1,217 OpenFOAM cases over two regions of Idaho: Cervidae Peak / Boise Front, and the Lost River Range.
 
 Validation split (terrain blocks never used for training):
 
@@ -31,7 +50,7 @@ Validation split (terrain blocks never used for training):
 - **Inference:** about 1 minute per wind direction for a ~133 × 138 km region at 50 m (A100).
 - **Test-split numbers:** produced with `windsurrogate evaluate` (see below).
 
-**Worldwide dataset** (same physics, terrain from every continent, roughness map from land cover): stratified sampling from a global terrain-descriptor grid, FABDEM / Copernicus elevation and ESA WorldCover per location, z0 per ground face in OpenFOAM. See [docs/global.md](docs/global.md).
+**Worldwide dataset:** stratified sampling from a global terrain-descriptor grid, FABDEM / Copernicus elevation and ESA WorldCover per location, z0 per ground face in OpenFOAM. See [docs/global.md](docs/global.md).
 
 **v2** (stratified flow: foehn, downslope windstorms, hydraulic jumps, mountain waves, gap winds) is at the design stage; see [docs/v2-stratified-design.md](docs/v2-stratified-design.md).
 
@@ -98,6 +117,7 @@ Any setting can be overridden with `--set`, for example `--set geometry.dx=60 --
 - `hpc/setup_env.sh` installs the environment.
 - `hpc/run_cfd.slurm` runs one shard per node as a Slurm job array, one case per physical core.
 - `hpc/run_vm.sh` does the same on a single cloud VM.
+- `hpc/snapshot_dataset.sh` and `hpc/train_gpu.slurm` freeze the finished cases and train on one GPU node.
 
 Details in [docs/hpc.md](docs/hpc.md).
 
@@ -165,8 +185,9 @@ Physics checks done so far:
 
 - **Neutral, steady atmosphere.** v1 captures the mechanical effects: crest compression, channelling, deflection, shadow, lee separation. It does not capture thermally driven slope and valley winds, or anything that needs stratification: mountain waves and wave rotors, foehn, downslope windstorms, hydraulic jumps, blocking. That is the goal of v2.
 - k-ε tends to underestimate recirculation length on steep slopes; k-ω SST can be compared on a subset.
-- z0 is uniform per case. The network input already has a z0 channel, so spatial z0 from land cover only needs the CFD side.
-- Trained on Idaho terrain only. Other mountain ranges and DEM types (surface models with forest canopy) need their own cases before the surrogate is used there.
+- z0 is uniform per case in v1. The worldwide cases use a z0 map from land cover.
+- v1 is trained on Idaho terrain only; the worldwide model covers every continent.
+- Steady RANS has no steady solution behind the steepest slopes; there the label is an iteration average, and those cases carry most of the surrogate's error.
 
 ## Documentation
 
