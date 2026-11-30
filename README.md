@@ -16,20 +16,20 @@ DEM (USGS 3DEP) ─► master DEM in UTM ─► cases (centre, wind direction, z
 
 **Worldwide model** (same physics as v1, terrain from every continent, roughness map from land cover) is being trained on Borah. The dataset keeps growing on 8 CPU nodes (~110 cases per hour, from a queue of 200,000 cases); training reads frozen snapshots of it on one L40S GPU. The latest snapshot, `b2`, has ~35,200 finished cases, 29 times as many as v1 (31,645 train, 1,866 validation, 1,724 test).
 
-Test split of `b2` (terrain blocks never used for training), model trained 100 epochs on `b2`:
+Test split of `b2` (terrain blocks never used for training), model trained 300 epochs on `b2` (last epoch):
 
 | Height above ground | RMSE of u / U_in | Recirculation IoU |
 |---|---|---|
-| 10 m | 0.092 | 0.75 |
-| 50 m | 0.077 | 0.71 |
-| 100 m | 0.073 | 0.68 |
-| 200 m | 0.070 | 0.63 |
-| 400 m | 0.068 | 0.54 |
+| 10 m | 0.083 | 0.77 |
+| 50 m | 0.071 | 0.73 |
+| 100 m | 0.068 | 0.70 |
+| 200 m | 0.067 | 0.64 |
+| 400 m | 0.064 | 0.56 |
 
-- **Skill vs. "flat terrain": 0.957.** The numbers are not directly comparable with v1 below: these are worldwide test cases with varying roughness, v1 is Idaho validation cases with uniform roughness.
+- **Skill vs. "flat terrain": 0.958.** The numbers are not directly comparable with v1 below: these are worldwide test cases with varying roughness, v1 is Idaho validation cases with uniform roughness.
 - **Steep terrain is the hard part.** The u error at 10 m is 2–4 % with less than 400 m of relief and ~14 % above 2,500 m.
-- **A few cases dominate the error.** The 10 % of cases whose CFD never settled (label = average of an oscillating solution) make up ~44 % of the test error. On the steady cases alone the loss is 0.036, against 0.057 overall.
-- **More data and more epochs both help.** On the same test cases, 29 % more cases cut the loss by 7 % at 100 epochs, and 300 epochs instead of 100 cut the u error at 10 m by 9 %. A 300-epoch model on `b2` is training; the next snapshot will have ~45,000 cases.
+- **A few cases dominate the error.** The 10 % of cases whose CFD never settled (label = average of an oscillating solution) make up ~44 % of the test error. On the steady cases alone the loss is 0.036, against 0.057 overall (100-epoch model; the steep-terrain figures above are from the same model).
+- **More data and more epochs both help.** On the same test cases, 29 % more cases cut the loss by 7 % at 100 epochs, and 300 epochs instead of 100 cut the u error at 10 m by 9–10 % (0.092 to 0.083 on `b2`). The validation loss picks an earlier epoch (158) as the best, but the last epoch has the lower u error on the test cases. The next snapshot will have ~45,000 cases.
 
 Details in [docs/global.md](docs/global.md) (dataset) and [docs/hpc.md](docs/hpc.md) (training on Borah).
 

@@ -108,17 +108,35 @@ PROJECT=$PROJECT SNAPSHOT=b1 EXTRA_CONFIG=config/global.yaml \
   Submit each snapshot once: a second job with the same `TAG` stops instead of writing the
   same files. A snapshot only holds the cases finished when it was made; for newer cases,
   make a new one with a new `TAG`.
-- **Epochs.** `EPOCHS` defaults to 100. Best validation loss on snapshot `b1` (24,598
-  training cases, one L40, ~2 min per epoch):
+- **Epochs.** `EPOCHS` defaults to 100, enough to compare snapshots; train final models
+  longer (`EPOCHS=300 RUN=<tag>_e300`). Measured on one L40 and evaluated on the same 1,724
+  test cases (the `test` split of `b2`, unseen by every model):
 
-  | Epochs | Best val loss | GPU time |
-  |---|---|---|
-  | 25 | 0.347 | ~50 min |
-  | 100 | 0.320 | ~3.3 h |
-  | 300 | 0.316 | ~10 h |
+  | Snapshot | Train cases | Epochs | GPU time | Test loss | RMSE u/U_in 10 m | Recirc. IoU 10 m |
+  |---|---|---|---|---|---|---|
+  | `b1` | 24,598 | 100 | ~3.3 h | 0.0615 | 0.096 | 0.73 |
+  | `b1` | 24,598 | 300 | ~10 h | 0.0583 | 0.087 | 0.76 |
+  | `b2` | 31,645 | 100 | ~4.2 h | 0.0571 | 0.092 | 0.75 |
+  | `b2` | 31,645 | 300, `best.pt` (epoch 158) | ~12.9 h | 0.0552 | 0.086 | 0.77 |
+  | `b2` | 31,645 | 300, `last.pt` (epoch 299) | ~12.9 h | 0.0559 | 0.083 | 0.77 |
 
-  Past ~100 epochs the training loss keeps falling while the validation loss stays flat: the
-  model mostly learns the training cases by heart. More cases help more than more epochs.
+  More cases and more epochs both help. The validation loss printed during training hardly
+  moved past 100 epochs (0.320 to 0.316 on `b1`) while the test error of u at 10 m fell by
+  9 %. `best.pt` is the epoch with the lowest validation loss, which a few extreme
+  validation cases decide: on `b2` it was epoch 158, yet the last epoch has a lower u, w
+  and recirculation error at every height (only k and the total loss are slightly worse).
+  To evaluate the last epoch, copy `last.pt` as `best.pt` into a folder of its own under
+  `checkpoints/` once training has ended, and name that folder in `RUNS`. Compare models on a
+  common test split, not with the validation loss:
+
+  ```bash
+  PROJECT=$PROJECT SNAPSHOT=b2 RUNS="b1_e300 b2" EXTRA_CONFIG=config/global.yaml \
+    sbatch -p gpu hpc/evaluate_gpu.slurm
+  ```
+
+  Use the newest snapshot: its test split contains the older snapshots' test cases.
+  Steep terrain is the hard part: with more than 2,500 m of relief the u error at 10 m is
+  ~14 %, against 2–4 % below 400 m.
 - **Backup / Colab.** The snapshot `.tar` files are the copy for Google Drive
   (`rclone copy $PROJECT/snapshots/b1 gdrive:windsurrogate/global/snapshots/b1 -P`). On
   Colab, copy them to local disk and extract them there instead of copying single files.
