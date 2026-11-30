@@ -24,7 +24,7 @@ SMALL = [
 ]
 
 
-def _fake_sample(path, geom, heights, case_id, region, seed):
+def _fake_sample(path, geom, heights, case_id, region, seed, averaged=False):
     rng = np.random.default_rng(seed)
     rows, cols = geom.input_shape
     yy, xx = np.mgrid[0:rows, 0:cols]
@@ -39,7 +39,7 @@ def _fake_sample(path, geom, heights, case_id, region, seed):
     U[:, 2] = rng.normal(0, 0.5, (H, N, N))
     k = k_in[:, None, None] * (1 + 0.2 * rng.random((H, N, N)))
     meta = dict(case_id=case_id, region=region, theta=270.0, z0=0.1, relief=300.0 + 400 * seed,
-                converged=True, probe_max_change=0.001)
+                converged=not averaged, averaged=averaged, probe_max_change=0.001)
     np.savez_compressed(path, terrain_input=terrain, terrain_core=terrain[geom.core_slice_in_input],
                         U=U, k=k, U_inflow=U_in, k_inflow=k_in, heights=np.asarray(heights),
                         meta=json.dumps(meta))
@@ -52,7 +52,8 @@ def test_evaluate(tmp_path):
     test_dir = tmp_path / "dataset" / "test"
     test_dir.mkdir(parents=True)
     for i in range(5):
-        _fake_sample(test_dir / f"c{i:05d}.npz", geom, heights, f"c{i:05d}", ["a", "b"][i % 2], i)
+        _fake_sample(test_dir / f"c{i:05d}.npz", geom, heights, f"c{i:05d}", ["a", "b"][i % 2], i,
+                     averaged=i == 4)
 
     torch.manual_seed(0)
     model = build_model(cfg, len(heights))
@@ -64,6 +65,8 @@ def test_evaluate(tmp_path):
     assert m["n_cases"] == 5
     assert set(m["by_region"]) == {"a", "b"}
     assert sum(r["n_cases"] for r in m["by_region"].values()) == 5
+    assert {k: v["n_cases"] for k, v in m["by_label"].items()} == {"steady": 4, "averaged": 1}
+    assert 0 < m["median_case_loss"] and 0 < m["worst_5pct_share"] <= 1
     assert np.isfinite(m["loss"]) and m["baseline_loss"] > 0
     assert abs(m["skill"] - (1 - m["loss"] / m["baseline_loss"])) < 1e-9
     assert (tmp_path / "eval" / "metrics_test.json").exists()
