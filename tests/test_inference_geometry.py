@@ -66,6 +66,23 @@ def test_inference_geometry(tmp_path):
     check(cfg, MasterDEM.open(path))
 
 
+def test_uniform_z0_map_matches_scalar(tmp_path):
+    """A uniform log10(z0) map must give the same fields as the same scalar z0."""
+    import dataclasses
+    cfg = load_config()
+    dem = MasterDEM.open(synthetic_dem(tmp_path / "dem.tif", size_km=40.0, res=30.0, seed=2))
+    dem_map = dataclasses.replace(dem, logz0=np.full(dem.shape, np.log10(0.8), np.float32))
+    model = SlopeOracle(len(cfg["output"]["heights_agl"]))
+    l, b, r, t = dem.bounds
+    bbox = (l + 12000, b + 12000, l + 24000, b + 22000)
+    for theta in (0.0, 135.0):
+        a = predict_map(model, cfg, torch.device("cpu"), dem, theta, z0=0.8, bbox=bbox)
+        m = predict_map(model, cfg, torch.device("cpu"), dem_map, theta, z0=0.1, bbox=bbox)
+        assert abs(m["z0"] - 0.8) < 1e-4
+        for f in ("u_east", "v_north", "speedup", "tke"):
+            np.testing.assert_allclose(m["fields"][f], a["fields"][f], rtol=1e-4, atol=1e-5)
+
+
 def main(cfg_path=None):
     if cfg_path is None:
         import tempfile
