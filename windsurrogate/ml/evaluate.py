@@ -2,7 +2,8 @@
 
 Outputs, in `out_dir`:
   metrics_<split>.json   aggregate metrics (same definitions as during training), plus
-                         breakdowns by region and by terrain relief
+                         breakdowns by label (steady or iteration-averaged), region and
+                         terrain relief
   cases_<split>.csv      one row per case
   figures/<case>.png     CFD vs surrogate side by side for a few cases (best, median, worst)
 """
@@ -96,6 +97,9 @@ def evaluate_checkpoint(cfg, checkpoint, split: str = "test", out_dir=None, n_fi
             region = meta.get("region") or "-"
             rbin = next(f"{lo:g}-{hi:g} m" if hi < 1e8 else f">{lo:g} m" for lo, hi in RELIEF_BINS if lo <= relief < hi)
             add("all", se, sf, it, un)
+            # Labels of oscillating (non-converged) cases are iteration averages: noisier and
+            # much harder than steady ones, so they are reported apart.
+            add(("label", "averaged" if meta.get("averaged") else "steady"), se, sf, it, un)
             add(("region", region), se, sf, it, un)
             add(("relief", rbin), se, sf, it, un)
             if meta.get("stratum") is not None:               # global cases
@@ -113,7 +117,11 @@ def evaluate_checkpoint(cfg, checkpoint, split: str = "test", out_dir=None, n_fi
             rows.append(row)
 
     metrics = {"checkpoint": str(checkpoint), "split": split, **_summary(*acc["all"][:4], acc["all"][4], heights)}
-    for kind in ("region", "relief", "stratum", "group"):
+    # A few hard cases dominate the mean: the median case and the share of the worst 5 % show it.
+    losses = np.sort([r["loss"] for r in rows])[::-1]
+    metrics["median_case_loss"] = float(np.median(losses))
+    metrics["worst_5pct_share"] = float(losses[:max(1, len(losses) // 20)].sum() / max(losses.sum(), 1e-30))
+    for kind in ("label", "region", "relief", "stratum", "group"):
         part = {k[1]: _summary(*v[:4], v[4], heights)
                 for k, v in sorted(acc.items(), key=lambda kv: str(kv[0])) if k[0] == kind}
         if part:
@@ -147,15 +155,20 @@ def evaluate_checkpoint(cfg, checkpoint, split: str = "test", out_dir=None, n_fi
 
 def _print(m: dict, heights):
     print(f"{m['split']}: {m['n_cases']} cases  loss {m['loss']:.4f}  flat-terrain loss {m['baseline_loss']:.4f}  "
-          f"skill {m['skill']:.3f}")
-    print("  height   rmse_u   rmse_w   rmse_k   recirc_iou")
-    for h in heights:
-        h = int(h)
-        print(f"  {h:5d} m  {m[f'rmse_u_{h}m']:.3f}    {m[f'rmse_w_{h}m']:.3f}    {m[f'rmse_k_{h}m']:.3f}    "
-              f"{m[f'recirc_iou_{h}m']:.3f}")
-    for kind in ("region", "relief"):
+          f"skill {m['skill']:.3f}  median case loss {m['median_case_loss']:.4f}  "
+          f"worst 5 % of cases = {100 * m['worst_5pct_share']:.0f} % of the error")
+    labels = m.get("by_label", {})
+    sets = [("all", m)] + ([("steady", labels["steady"])] if "steady" in labels and len(labels) > 1 else [])
+    for name, s in sets:
+        print(f"  {name} cases (n={s['n_cases']}, loss {s['loss']:.4f}, skill {s['skill']:.3f})")
+        print("    height   rmse_u   rmse_w   rmse_k   recirc_iou")
+        for h in heights:
+            h = int(h)
+            print(f"    {h:5d} m  {s[f'rmse_u_{h}m']:.3f}    {s[f'rmse_w_{h}m']:.3f}    {s[f'rmse_k_{h}m']:.3f}    "
+                  f"{s[f'recirc_iou_{h}m']:.3f}")
+    for kind in ("label", "region", "relief"):
         for name, s in m[f"by_{kind}"].items():
-            print(f"  {kind} {name:12s} n={s['n_cases']:4d}  skill {s['skill']:.3f}  "
+            print(f"  {kind} {name:12s} n={s['n_cases']:4d}  loss {s['loss']:.4f}  skill {s['skill']:.3f}  "
                   f"rmse_u_{int(heights[0])}m {s[f'rmse_u_{int(heights[0])}m']:.3f}  "
                   f"recirc_iou_{int(heights[0])}m {s[f'recirc_iou_{int(heights[0])}m']:.3f}")
 
