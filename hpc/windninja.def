@@ -1,0 +1,73 @@
+Bootstrap: docker
+From: ubuntu:20.04
+
+%help
+    WindNinja CLI built with both the Conservation of Mass solver and the OpenFOAM 8
+    momentum solver (NINJAFOAM=ON), adapted from upstream firelab/windninja/Dockerfile
+    so custom OpenFOAM libraries live inside /opt/openfoam8 rather than $HOME.
+
+%environment
+    export WM_PROJECT_INST_DIR=/opt
+    export WM_PROJECT_DIR=/opt/openfoam8
+    export WINDNINJA_DATA=/opt/src/windninja/data
+    export MPI_DIR=/opt/openmpi-4.0.4
+    export PATH="/opt/openmpi-4.0.4/bin:/usr/local/bin:$PATH"
+    export LD_LIBRARY_PATH="/opt/openmpi-4.0.4/lib:/usr/local/lib:${LD_LIBRARY_PATH:-}"
+    export OMPI_MCA_btl_vader_single_copy_mechanism=none
+
+%post
+    set -eux
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y wget gnupg2 cmake git apt-transport-https ca-certificates \
+        software-properties-common sudo build-essential pkg-config g++ \
+        libboost-program-options-dev libboost-date-time-dev libboost-test-dev python3-pip
+
+    mkdir -p /opt/src
+    git clone --depth 1 https://github.com/firelab/windninja.git /opt/src/windninja
+    cd /opt/src
+    /bin/bash /opt/src/windninja/scripts/build_deps_docker.sh
+    rm -rf /var/lib/apt/lists/*
+
+    export MPI_DIR=/opt/openmpi-4.0.4
+    export PATH="$MPI_DIR/bin:$PATH"
+    export LD_LIBRARY_PATH="$MPI_DIR/lib:${LD_LIBRARY_PATH:-}"
+    export WM_PROJECT_INST_DIR=/opt
+    export WINDNINJA_DATA=/opt/src/windninja/data
+
+    mkdir -p /opt/src/windninja/build
+    cd /opt/src/windninja/build
+    cmake \
+        -DSUPRESS_WARNINGS=ON \
+        -DNINJAFOAM=ON \
+        -DBUILD_FETCH_DEM=OFF \
+        -DBUILD_SLOPE_ASPECT_GRID=ON \
+        -DBUILD_FLOW_SEPARATION_GRID=ON \
+        -DNINJA_GUI=OFF \
+        ..
+    make -j"$(nproc)"
+    make install
+    ldconfig
+
+    /bin/bash -lc '
+        set -e
+        sed -i "s|export WM_PROJECT_INST_DIR=|export WM_PROJECT_INST_DIR=/opt|g" /opt/openfoam8/etc/bashrc
+        sed -i "s|export WM_PROJECT_DIR=\$WM_PROJECT_INST_DIR/openfoam8|export WM_PROJECT_DIR=/opt/openfoam8|g" /opt/openfoam8/etc/bashrc
+        set +u
+        . /opt/openfoam8/etc/bashrc
+        mkdir -p "$FOAM_RUN/../applications"
+        cp -r /opt/src/windninja/src/ninjafoam/8/* "$FOAM_RUN/../applications/"
+        cd "$FOAM_RUN/../applications"
+        wmake libso
+        cd utility/applyInit
+        wmake
+        cp "$FOAM_RUN/../platforms/linux64GccDPInt32Opt/lib/libWindNinja.so" \
+           /opt/openfoam8/platforms/linux64GccDPInt32Opt/lib/
+        cp "$FOAM_RUN/../platforms/linux64GccDPInt32Opt/bin/applyInit" \
+           /opt/openfoam8/platforms/linux64GccDPInt32Opt/bin/
+        chmod 644 /opt/openfoam8/platforms/linux64GccDPInt32Opt/lib/libWindNinja.so
+        chmod 755 /opt/openfoam8/platforms/linux64GccDPInt32Opt/bin/applyInit
+    '
+
+%runscript
+    exec WindNinja_cli "$@"
