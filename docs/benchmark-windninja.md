@@ -22,20 +22,24 @@ Compares `wind_surrogator` on Borah against **both** solvers of [WindNinja](http
 
 ## Running on Borah
 
-### 1. Build the WindNinja + NinjaFOAM container (once, on a compute session with internet)
+### 1. Obtain the WindNinja + NinjaFOAM container (once)
 
-The `conda-forge` `windninja` package builds with `-DNINJAFOAM=False` (no CFD solver). `hpc/windninja.def` builds upstream `firelab/windninja` with OpenFOAM 8 and `-DNINJAFOAM=ON`:
+The `conda-forge` `windninja` package builds with `-DNINJAFOAM=False` (no CFD solver). On Borah, where `--fakeroot` is disabled, pull a prebuilt momentum image via `apptainer pull` on `-p short` (no root required):
 
 ```bash
-# Inside an interactive Borah dev-session with internet access:
-export PROJECT=/scratch/$USER/windsurrogate_runs/global
-bash hpc/setup_windninja.sh          # writes $PROJECT/containers/windninja.sif
+export PROJECT=/bsuscratch/$USER/windsurrogate/global
+module load apptainer/1.2.5
+export DOCKER_URI=docker://ekeenan/windninja-momentum:latest
+sbatch -p short -J pull_wn -c 4 --mem=16G -t 00:45:00 \
+  -o logs/pull_wn_%j.out --wrap="bash hpc/setup_windninja.sh"
 ```
+
+*(On systems with `--fakeroot`, running `bash hpc/setup_windninja.sh` without `DOCKER_URI` builds `hpc/windninja.def` directly from upstream `firelab/windninja`.)*
 
 ### 2. Fetch terrain and Zenodo observations (login node)
 
 ```bash
-export PROJECT=/scratch/$USER/windsurrogate_runs/global
+export PROJECT=/bsuscratch/$USER/windsurrogate/global
 python tools/benchmark_windninja.py --config config/global.yaml fetch \
   --out-dir "$PROJECT/bench_bsb" \
   --cases-jsonl "$PROJECT/cases.jsonl"
@@ -43,20 +47,22 @@ python tools/benchmark_windninja.py --config config/global.yaml fetch \
 
 ### 3. Run the three models on compute nodes
 
+Use `-p short` for the CPU jobs so they do not contend with the `cpu=384` QOS cap of `bsudfq` while CFD dataset jobs are running:
+
 ```bash
 mkdir -p logs
 
-# wind_surrogator on one L40S GPU (also times one 24-thread CPU run for the Pareto plot)
-MODE=surrogate PROJECT=$PROJECT RUN=b2_e300_last \
-  sbatch -p gpu-l40 --gres=gpu:L40:1 -c 24 --mem=32G -t 00:30:00 hpc/benchmark_windninja.slurm
+# wind_surrogator on one L40S GPU (also times one 8-thread CPU run for the Pareto plot)
+MODE=surrogate PROJECT=$PROJECT RUN=b2_e300_last BENCH_CPU_THREADS=8 \
+  sbatch -p gpu-l40 --gres=gpu:L40:1 -c 8 --mem=32G -t 00:30:00 hpc/benchmark_windninja.slurm
 
 # WindNinja-COM (momentum_flag = false), all 24 events on one 24-core node (~5-10 min)
 MODE=com PROJECT=$PROJECT \
-  sbatch -p bsudfq -c 24 --mem=64G -t 01:00:00 hpc/benchmark_windninja.slurm
+  sbatch -p short -c 24 --mem=64G -t 01:00:00 hpc/benchmark_windninja.slurm
 
 # WindNinja-CFD (momentum_flag = true, 300 iterations), 6-task array (4 events per node)
 MODE=cfd NUM_SHARDS=6 PROJECT=$PROJECT \
-  sbatch -p bsudfq --array=0-5 -c 24 --mem=96G -t 06:00:00 hpc/benchmark_windninja.slurm
+  sbatch -p short --array=0-5 -c 24 --mem=96G -t 06:00:00 hpc/benchmark_windninja.slurm
 ```
 
 Each run writes one `.npz` per event under `$PROJECT/bench_bsb/predictions/{surrogate,com,cfd}/` and skips finished events if resubmitted.
