@@ -468,7 +468,8 @@ def download_zenodo_bsb(out_dir: Path, url: str = ZENODO_BSB_URL, force: bool = 
     if not zip_path.exists() or force:
         tmp_zip = zip_path.with_suffix(".part.zip")
         print(f"downloading {url} -> {zip_path}", flush=True)
-        with urllib.request.urlopen(url, timeout=120) as resp, open(tmp_zip, "wb") as out_fh:
+        req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
+        with urllib.request.urlopen(req, timeout=120) as resp, open(tmp_zip, "wb") as out_fh:
             shutil.copyfileobj(resp, out_fh, length=1024 * 1024)
         os.replace(tmp_zip, zip_path)
     print(f"extracting bsb.sqlite from {zip_path}", flush=True)
@@ -502,15 +503,9 @@ def format_windninja_cfg(
         "initialization_method = domainAverageInitialization",
         f"input_speed = {float(speed_mps):.4f}",
         "input_speed_units = mps",
+        f"input_direction = {float(direction_deg) % 360.0:.2f}",
         f"input_wind_height = {float(z_in_m):.2f}",
         "units_input_wind_height = m",
-        f"wind_direction = {float(direction_deg) % 360.0:.2f}",
-        "uni_air_temp = 20.0",
-        "air_temp_units = C",
-        "uni_cloud_cover = 0.5",
-        "cloud_cover_units = fraction",
-        "diurnal_winds = false",
-        "non_neutral_stability = false",
         f"vegetation = {vegetation}",
         f"mesh_resolution = {float(mesh_res_m):.2f}",
         "units_mesh_resolution = m",
@@ -1186,16 +1181,18 @@ def cmd_run_windninja(args):
                 )
                 (wp / "run.cfg").write_text(cfg_txt)
                 inner = (
+                    'for b in /opt/openfoam8/etc/bashrc /opt/openfoam4/etc/bashrc '
+                    '/opt/openfoam*/etc/bashrc /opt/src/OpenFOAM/OpenFOAM-*/etc/bashrc; do '
+                    'if [ -f "$b" ]; then source "$b" >/dev/null 2>&1 || true; break; fi; done; '
                     'if [ -d /opt/openmpi-4.0.4 ]; then '
                     'export PATH="/opt/openmpi-4.0.4/bin:$PATH" '
                     'LD_LIBRARY_PATH="/opt/openmpi-4.0.4/lib:${LD_LIBRARY_PATH:-}"; fi; '
-                    'export WINDNINJA_DATA="${WINDNINJA_DATA:-/opt/src/windninja/data}"; '
-                    "source /opt/openfoam8/etc/bashrc >/dev/null 2>&1 || true; "
-                    "export WM_PROJECT_DIR=/opt/openfoam8; "
+                    'if [ -d /usr/local/share/windninja ]; then export WINDNINJA_DATA=/usr/local/share/windninja; '
+                    'elif [ -d /opt/src/windninja/data ]; then export WINDNINJA_DATA=/opt/src/windninja/data; fi; '
                     "export OMPI_MCA_btl_vader_single_copy_mechanism=none; "
                     "WindNinja_cli /work/run.cfg"
                 )
-                cmd = [rt_bin, "exec", "--cleanenv", "-B", f"{wp}:/work", str(sif), "bash", "-lc", inner]
+                cmd = [rt_bin, "exec", "--cleanenv", "--no-home", "-B", f"{wp}:/work", str(sif), "bash", "-c", inner]
             else:
                 cfg_txt = format_windninja_cfg(
                     elevation_file=wp / "dem.tif",

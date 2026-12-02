@@ -146,6 +146,9 @@ def test_windninja_cfg_and_arc_ascii_sampling(tmp_path: Path):
     )
     assert "momentum_flag = false" in cfg_com
     assert "number_of_iterations" not in cfg_com
+    assert "input_direction = 230.00" in cfg_com
+    assert "wind_direction" not in cfg_com
+    assert "non_neutral_stability" not in cfg_com
     assert "input_wind_height = 3.0" in cfg_com
     assert "output_wind_height = 3.0" in cfg_com
 
@@ -161,6 +164,9 @@ def test_windninja_cfg_and_arc_ascii_sampling(tmp_path: Path):
     )
     assert "momentum_flag = true" in cfg_cfd
     assert "number_of_iterations = 300" in cfg_cfd
+    assert "input_direction = 230.00" in cfg_cfd
+    assert "wind_direction" not in cfg_cfd
+    assert "non_neutral_stability" not in cfg_cfd
 
     # Synthetic 4x4 Arc/Info ASCII raster: xllcorner=100, yllcorner=200, cellsize=50 -> top=400.
     vel_asc = tmp_path / "case_vel.asc"

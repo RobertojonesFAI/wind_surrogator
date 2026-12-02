@@ -13,6 +13,11 @@ PROJECT="${PROJECT:?set PROJECT}"
 SIF="${SIF:-$PROJECT/containers/windninja.sif}"
 mkdir -p "$(dirname "$SIF")"
 
+if ! command -v apptainer >/dev/null 2>&1 && ! command -v singularity >/dev/null 2>&1; then
+  [ -f /etc/profile.d/modules.sh ] && source /etc/profile.d/modules.sh
+  module load apptainer/1.2.5 2>/dev/null || module load apptainer 2>/dev/null || module load singularity 2>/dev/null || true
+fi
+
 if command -v apptainer >/dev/null 2>&1; then
   RT=apptainer
 elif command -v singularity >/dev/null 2>&1; then

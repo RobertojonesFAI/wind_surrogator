@@ -6,14 +6,14 @@
 #   python tools/benchmark_windninja.py --config config/global.yaml fetch \
 #     --out-dir $PROJECT/bench_bsb --cases-jsonl $PROJECT/cases.jsonl
 #
-# Then submit the three independent runs and the report:
+# Then submit the three independent runs and the report (use -p short when bsudfq is at its CPU QOS cap):
 #   mkdir -p logs
-#   MODE=surrogate PROJECT=$PROJECT RUN=b2_e300_last \
+#   MODE=surrogate PROJECT=$PROJECT RUN=b2_e300_last BENCH_CPU_THREADS=8 \
 #     sbatch -p gpu-l40 --gres=gpu:L40:1 -c 8 --mem=32G -t 00:30:00 hpc/benchmark_windninja.slurm
 #   MODE=com PROJECT=$PROJECT \
-#     sbatch -p bsudfq -c 24 --mem=64G -t 01:00:00 hpc/benchmark_windninja.slurm
+#     sbatch -p short -c 24 --mem=64G -t 01:00:00 hpc/benchmark_windninja.slurm
 #   MODE=cfd NUM_SHARDS=6 PROJECT=$PROJECT \
-#     sbatch -p bsudfq --array=0-5 -c 24 --mem=96G -t 06:00:00 hpc/benchmark_windninja.slurm
+#     sbatch -p short --array=0-5 -c 24 --mem=96G -t 06:00:00 hpc/benchmark_windninja.slurm
 #   MODE=report PROJECT=$PROJECT \
 #     sbatch -p short -c 4 --mem=16G -t 00:15:00 hpc/benchmark_windninja.slurm
 #
@@ -66,6 +66,10 @@ case "$MODE" in
     ;;
   com|cfd)
     [ -f "$SIF" ] || { echo "WindNinja container not found at $SIF (run hpc/setup_windninja.sh)" >&2; exit 1; }
+    if ! command -v apptainer >/dev/null 2>&1 && ! command -v singularity >/dev/null 2>&1; then
+      [ -f /etc/profile.d/modules.sh ] && source /etc/profile.d/modules.sh
+      module load apptainer/1.2.5 2>/dev/null || module load apptainer 2>/dev/null || module load singularity 2>/dev/null || true
+    fi
     python tools/benchmark_windninja.py run-windninja \
       --out-dir "$BENCH_DIR" \
       --solver "$MODE" \
