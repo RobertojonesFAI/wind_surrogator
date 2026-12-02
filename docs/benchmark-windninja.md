@@ -80,3 +80,24 @@ Outputs in `$PROJECT/bench_bsb/report/`:
 - `metrics_vs_cfd.json` and `bsb_surrogate_vs_cfd.png` (`wind_surrogator` vs. `WindNinja-CFD`)
 - `bsb_pareto_runtime.png` (wall-clock runtime vs. RMSE on all stations and lee-side stations)
 - `station_errors.csv` and `summary.json`
+
+## Results
+
+Evaluated on Borah over **24 stratified near-neutral 10-minute events** (`908` observations across `56` 3-m campaign sensors; `R2` excluded as inflow reference; nearest training case `26.9 km` away across `176,508` training cases) on the common 20 × 20 km UTM 12N domain at 50 m resolution.
+
+### Comparison A: `wind_surrogator` (`b2_e300_last`) vs. `WindNinja-COM` (`momentum_flag = false`)
+
+| Zone | n | `wind_surrogator` RMSE (m/s) | WindNinja-COM RMSE (m/s) | ΔRMSE (95 % CI) | `wind_surrogator` bias (m/s) | WindNinja-COM bias (m/s) | Speed-up RMSE (sur / WN) | Dir MAE (°) (sur / WN) |
+|---|---:|---:|---:|---|---:|---:|---:|---:|
+| **All** | 908 | **4.592** | 5.242 | **−0.650** `[−0.951, −0.388]` | **+1.54** | +2.76 | **0.488** / 0.548 | 67.1 / 66.0 |
+| **Lee** | 341 | **4.325** | 5.614 | **−1.288** `[−1.945, −0.694]` | **+0.56** | +3.81 | **0.448** / 0.576 | 74.0 / 69.6 |
+| **Ridgetop** | 96 | **6.328** | 7.732 | **−1.404** `[−1.942, −0.895]` | **+2.65** | +3.49 | **0.658** / 0.791 | **95.5** / 100.4 |
+| **Windward** | 317 | 4.921 | 4.754 | +0.167 `[−0.144, +0.453]` | +2.21 | +1.90 | 0.535 / 0.516 | 61.3 / 61.7 |
+| **Plain** | 154 | 2.845 | 2.901 | −0.056 `[−0.162, +0.043]` | +1.61 | +1.76 | 0.313 / 0.316 | 46.7 / 45.6 |
+
+- **Wall time per 20 × 20 km run:** `wind_surrogator` = **~0.69 s** on one L40S GPU (**62.2× faster**; `21.22 s` on 8 CPU threads) vs. `WindNinja-COM` = **~43 s** on 24 CPU cores.
+- **Interpretation:** WindNinja's conservation-of-mass solver cannot model flow separation in the wake of Big Southern Butte, producing a `+3.81 m/s` speed overprediction on lee slopes. `wind_surrogator` reduces lee-side bias by 85 % (`+0.56 m/s`) and lee-side RMSE by 23 %, and also improves ridgetop speed RMSE by `1.40 m/s`, while matching WindNinja-COM on windward slopes and the surrounding plain. Both models share a ~`+1.6–1.8 m/s` positive bias on the flat plain from selecting the strongest 10-minute `R2` windows.
+
+### Comparison B: `wind_surrogator` vs. `WindNinja-CFD` (`momentum_flag = true`, NinjaFOAM)
+
+Pending execution on Borah (will be added separately once the 24 NinjaFOAM cases complete).
