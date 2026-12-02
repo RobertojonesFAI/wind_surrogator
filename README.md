@@ -33,6 +33,24 @@ Test split of `b2` (terrain blocks never used for training), model trained 300 e
 
 Details in [docs/global.md](docs/global.md) (dataset) and [docs/hpc.md](docs/hpc.md) (training on Borah).
 
+### Field benchmark vs. WindNinja (Big Southern Butte)
+
+First out-of-sample field test against real 3 m surface anemometers on Big Southern Butte, Idaho (~800 m isolated volcanic dome, USFS campaign archive, Zenodo `10.5281/zenodo.8226638`). The site is held out completely from training (nearest training case 26.9 km away across 176,508 cases). Both models run on the same 20 × 20 km UTM 12N domain at 50 m resolution over 24 near-neutral 10-minute events (908 observations across 56 target sensors; flat-plain reference sensor `R2` sets the inflow and is excluded from evaluation).
+
+First comparison: `wind_surrogator` (`b2`, 300 epochs, `last.pt`, scaled from 10 m to 3 m AGL via local WorldCover `z0`) vs. **WindNinja-COM** (`momentum_flag = false`, `grass`, 24 CPU cores):
+
+| Topographic zone | n | `wind_surrogator` RMSE (m/s) | WindNinja-COM RMSE (m/s) | ΔRMSE (95 % CI) | `wind_surrogator` bias | WindNinja-COM bias | Dir MAE (°) sur / WN |
+|---|---:|---:|---:|---|---:|---:|---:|
+| **All** | 908 | **4.59** | 5.24 | **−0.65** `[−0.95, −0.39]` | **+1.54** | +2.76 | 67.1 / 66.0 |
+| **Lee** | 341 | **4.33** | 5.61 | **−1.29** `[−1.95, −0.69]` | **+0.56** | +3.81 | 74.0 / 69.6 |
+| **Ridgetop** | 96 | **6.33** | 7.73 | **−1.40** `[−1.94, −0.90]` | **+2.65** | +3.49 | 95.5 / 100.4 |
+| **Windward** | 317 | 4.92 | 4.75 | +0.17 `[−0.14, +0.45]` | +2.21 | +1.90 | 61.3 / 61.7 |
+| **Plain** | 154 | 2.84 | 2.90 | −0.06 `[−0.16, +0.04]` | +1.61 | +1.76 | 46.7 / 45.6 |
+
+- **62× faster than WindNinja-COM.** `wind_surrogator` takes **~0.69 s per 20 × 20 km event** on one L40S GPU (`21.2 s` on 8 CPU threads), against **~43 s** for WindNinja-COM on 24 CPU cores.
+- **Main gain is on the lee side and crest.** Mass-conserving WindNinja-COM cannot separate flow behind the dome and overpredicts lee-side speeds by `+3.81 m/s`; `wind_surrogator` cuts lee-side bias by 85 % (`+0.56 m/s`) and lee-side RMSE by 23 % (`4.33` vs. `5.61 m/s`). Windward and plain errors are statistically tied.
+- **Caveats.** Both models share a ~`+1.6–1.8 m/s` positive bias on the flat plain because picking the strongest 10-minute `R2` windows introduces local-peak selection bias (identical forcing for both models). A separate comparison against WindNinja's OpenFOAM momentum solver (**WindNinja-CFD** / NinjaFOAM) is next; protocol and full numbers in [docs/benchmark-windninja.md](docs/benchmark-windninja.md).
+
 ### Example maps
 
 The worldwide model (300 epochs on `b2`) over three flying sites, 30 × 30 km around each, for wind from N, E, S and W. Terrain is FABDEM, roughness comes from ESA WorldCover (lakes are smooth, forest is rough). Left: speed-up at 10 m above ground, with reversed flow hatched. Right: zones of reversed flow, coloured by how high above ground they reach. Neutral atmosphere only: no thermals, no stratification. Made with [tools/demo_sites.py](tools/demo_sites.py).
