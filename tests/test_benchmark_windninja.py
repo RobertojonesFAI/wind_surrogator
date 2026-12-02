@@ -303,3 +303,32 @@ def test_separate_reports_against_com_and_cfd(tmp_path: Path):
     assert vs_com["zones"]["lee"]["delta_rmse_speed"]["ci95_high"] < -3.0
     # Surrogate is hundreds of times faster than WindNinja-CFD.
     assert vs_cfd["runtime"]["speedup_x"] > 300.0
+
+
+def test_build_apptainer_cmd_mounts_foam_user_and_prefers_of22(tmp_path: Path):
+    from tools import benchmark_windninja as bw
+
+    sif = tmp_path / "windninja.sif"
+    sif.write_text("")
+    work = tmp_path / "work"
+    work.mkdir()
+
+    # Without foam_user directory alongside the SIF.
+    cmd_plain = bw.build_apptainer_cmd("apptainer", sif, work)
+    assert "--cleanenv" in cmd_plain and "--no-home" in cmd_plain
+    assert "-B" in cmd_plain and f"{work}:/work" in cmd_plain
+    assert not any(":/foam_user" in a for a in cmd_plain)
+    inner = cmd_plain[-1]
+    assert "FOAM_INST_DIR=/opt/src/OpenFOAM" in inner
+    assert inner.index("/opt/src/OpenFOAM/OpenFOAM-2.2.0/etc/bashrc") < inner.index("/opt/openfoam4/etc/bashrc")
+
+    # With foam_user/{lib,bin} alongside the SIF -> bind-mounted and exported after OpenFOAM bashrc.
+    fu = tmp_path / "foam_user"
+    (fu / "lib").mkdir(parents=True)
+    (fu / "bin").mkdir(parents=True)
+    cmd_fu = bw.build_apptainer_cmd("apptainer", sif, work)
+    assert f"{fu}:/foam_user" in cmd_fu
+    inner_fu = cmd_fu[-1]
+    assert "FOAM_USER_LIBBIN=/foam_user/lib" in inner_fu
+    assert "/foam_user/lib" in inner_fu and "/foam_user/bin" in inner_fu
+    assert inner_fu.index("source \"$b\"") < inner_fu.index("FOAM_USER_LIBBIN=/foam_user/lib")
