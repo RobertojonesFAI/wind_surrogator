@@ -992,12 +992,13 @@ def generate_reports(bench_dir: Path, out_dir: Path | None = None,
         print(f"\n=== {title} vs wind_surrogator ({len(rows_by_event)} events, "
               f"{pair_doc['runtime']['speedup_x']:.1f}x faster) ===")
         print(f"  {'zone':10s} {'n':>5s}  {'sur_rmse':>8s}  {'wn_rmse':>8s}  {'delta_rmse (95% CI)':>26s}  "
-              f"{'sur_dir':>7s}  {'wn_dir':>7s}")
+              f"{'sur_bias':>8s}  {'wn_bias':>8s}  {'sur_dir':>7s}  {'wn_dir':>7s}")
         for zn, zd in zone_dict.items():
             d = zd["delta_rmse_speed"]
             print(f"  {zn:10s} {zd['n_obs']:5d}  {zd['surrogate']['rmse_speed']:8.3f}  "
                   f"{zd['windninja']['rmse_speed']:8.3f}  "
                   f"{d['mean']:+7.3f} [{d['ci95_low']:+7.3f}, {d['ci95_high']:+7.3f}]  "
+                  f"{zd['surrogate']['bias_speed']:+8.2f}  {zd['windninja']['bias_speed']:+8.2f}  "
                   f"{zd['surrogate']['mae_dir_deg']:7.1f}  {zd['windninja']['mae_dir_deg']:7.1f}")
 
     if csv_rows:
@@ -1132,6 +1133,41 @@ def cmd_run_surrogate(args):
         print(f"surrogate {ev['event_id']} ({ev['window_start']}): {wall_s:.2f} s", flush=True)
 
 
+def build_apptainer_cmd(rt_bin: str, sif: Path, work_dir: Path) -> list[str]:
+    """Build the Apptainer/Singularity command for WindNinja_cli (COM and NinjaFOAM CFD).
+
+    Prefers OpenFOAM 8 (from hpc/windninja.def), then OpenFOAM 2.2.0 (matching WindNinja 3.x
+    src/ninjafoam in ekeenan/windninja-momentum), then OpenFOAM 4+. If a sibling `foam_user`
+    directory exists next to `sif`, bind-mount it at /foam_user and export it after sourcing
+    OpenFOAM's bashrc.
+    """
+    binds = ["-B", f"{work_dir}:/work"]
+    foam_user = sif.parent / "foam_user"
+    fu_exports = ""
+    if (foam_user / "lib").is_dir() or (foam_user / "bin").is_dir():
+        binds += ["-B", f"{foam_user}:/foam_user"]
+        fu_exports = (
+            'export FOAM_USER_LIBBIN=/foam_user/lib FOAM_USER_APPBIN=/foam_user/bin '
+            'LD_LIBRARY_PATH="/foam_user/lib:${LD_LIBRARY_PATH:-}" '
+            'PATH="/foam_user/bin:$PATH"; '
+        )
+    inner = (
+        "export FOAM_INST_DIR=/opt/src/OpenFOAM; "
+        "for b in /opt/openfoam8/etc/bashrc /opt/src/OpenFOAM/OpenFOAM-2.2.0/etc/bashrc "
+        "/opt/src/OpenFOAM/OpenFOAM-*/etc/bashrc /opt/openfoam4/etc/bashrc /opt/openfoam*/etc/bashrc; do "
+        'if [ -f "$b" ]; then source "$b" >/dev/null 2>&1 || true; break; fi; done; '
+        + fu_exports
+        + 'if [ -d /opt/openmpi-4.0.4 ]; then '
+        'export PATH="/opt/openmpi-4.0.4/bin:$PATH" '
+        'LD_LIBRARY_PATH="/opt/openmpi-4.0.4/lib:${LD_LIBRARY_PATH:-}"; fi; '
+        'if [ -d /usr/local/share/windninja ]; then export WINDNINJA_DATA=/usr/local/share/windninja; '
+        'elif [ -d /opt/src/windninja/data ]; then export WINDNINJA_DATA=/opt/src/windninja/data; fi; '
+        "export OMPI_MCA_btl_vader_single_copy_mechanism=none; "
+        "WindNinja_cli /work/run.cfg"
+    )
+    return [rt_bin, "exec", "--cleanenv", "--no-home", *binds, str(sif), "bash", "-c", inner]
+
+
 def cmd_run_windninja(args):
     out_dir = Path(args.out_dir).resolve()
     wn_tif = out_dir / "bsb_dem_20km.tif"
@@ -1180,19 +1216,7 @@ def cmd_run_windninja(args):
                     cfd_iters=args.cfd_iters,
                 )
                 (wp / "run.cfg").write_text(cfg_txt)
-                inner = (
-                    'for b in /opt/openfoam8/etc/bashrc /opt/openfoam4/etc/bashrc '
-                    '/opt/openfoam*/etc/bashrc /opt/src/OpenFOAM/OpenFOAM-*/etc/bashrc; do '
-                    'if [ -f "$b" ]; then source "$b" >/dev/null 2>&1 || true; break; fi; done; '
-                    'if [ -d /opt/openmpi-4.0.4 ]; then '
-                    'export PATH="/opt/openmpi-4.0.4/bin:$PATH" '
-                    'LD_LIBRARY_PATH="/opt/openmpi-4.0.4/lib:${LD_LIBRARY_PATH:-}"; fi; '
-                    'if [ -d /usr/local/share/windninja ]; then export WINDNINJA_DATA=/usr/local/share/windninja; '
-                    'elif [ -d /opt/src/windninja/data ]; then export WINDNINJA_DATA=/opt/src/windninja/data; fi; '
-                    "export OMPI_MCA_btl_vader_single_copy_mechanism=none; "
-                    "WindNinja_cli /work/run.cfg"
-                )
-                cmd = [rt_bin, "exec", "--cleanenv", "--no-home", "-B", f"{wp}:/work", str(sif), "bash", "-c", inner]
+                cmd = build_apptainer_cmd(rt_bin, sif, wp)
             else:
                 cfg_txt = format_windninja_cfg(
                     elevation_file=wp / "dem.tif",
