@@ -49,7 +49,20 @@ First comparison: `wind_surrogator` (`b2`, 300 epochs, `last.pt`, scaled from 10
 
 - **62× faster than WindNinja-COM.** `wind_surrogator` takes **~0.69 s per 20 × 20 km event** on one L40S GPU (`21.2 s` on 8 CPU threads), against **~43 s** for WindNinja-COM on 24 CPU cores.
 - **Main gain is on the lee side and crest.** Mass-conserving WindNinja-COM cannot separate flow behind the dome and overpredicts lee-side speeds by `+3.81 m/s`; `wind_surrogator` cuts lee-side bias by 85 % (`+0.56 m/s`) and lee-side RMSE by 23 % (`4.33` vs. `5.61 m/s`). Windward and plain errors are statistically tied.
-- **Caveats.** Both models share a ~`+1.6–1.8 m/s` positive bias on the flat plain because picking the strongest 10-minute `R2` windows introduces local-peak selection bias (identical forcing for both models). A separate comparison against WindNinja's OpenFOAM momentum solver (**WindNinja-CFD** / NinjaFOAM) is next; protocol and full numbers in [docs/benchmark-windninja.md](docs/benchmark-windninja.md).
+- **Caveats.** Both models share a ~`+1.6–1.8 m/s` positive bias on the flat plain because picking the strongest 10-minute `R2` windows introduces local-peak selection bias (identical forcing for both models).
+
+Second comparison: the same `wind_surrogator` model (`b2`, 300 epochs, `last.pt`) vs. **WindNinja-CFD** (`momentum_flag = true`, NinjaFOAM steady RANS, 300 iterations, `grass`, 24 CPU cores):
+
+| Topographic zone | n | `wind_surrogator` RMSE (m/s) | WindNinja-CFD RMSE (m/s) | ΔRMSE (95 % CI) | `wind_surrogator` bias | WindNinja-CFD bias | Dir MAE (°) sur / WN |
+|---|---:|---:|---:|---|---:|---:|---:|
+| **All** | 908 | 4.59 | 4.57 | `+0.02` `[−0.41, +0.45]` | +1.54 | −0.23 | **67.1** / 69.6 |
+| **Lee** | 341 | **4.33** | 4.69 | **−0.37** `[−0.75, +0.02]` | **+0.56** | −0.91 | **74.0** / 77.8 |
+| **Ridgetop** | 96 | **6.33** | 6.98 | **−0.65** `[−1.52, +0.30]` | +2.65 | −2.01 | 95.5 / 92.4 |
+| **Windward** | 317 | 4.92 | **4.27** | `+0.66` `[+0.14, +1.13]` | +2.21 | **+0.67** | **61.3** / 64.8 |
+| **Plain** | 154 | 2.85 | **2.57** | `+0.28` `[−0.03, +0.58]` | +1.61 | **+0.52** | **46.7** / 47.9 |
+
+- **160× faster (median) than WindNinja-CFD at matching overall accuracy.** Overall RMSE is statistically tied (`4.59` vs. `4.57 m/s`, `ΔRMSE = +0.02 m/s`, 95 % CI `[−0.41, +0.45]`), while `wind_surrogator` runs in **~0.68 s median** on one L40S GPU against **~109.5 s median** (`195.3 s` mean, **285× mean speedup**) for WindNinja-CFD on 24 CPU cores.
+- **Stronger on lee slopes and ridges; higher speed bias on windward slopes.** `wind_surrogator` reduces lee-side RMSE by ~8 % (`4.33` vs. `4.69 m/s`) and ridgetop RMSE by ~9 % (`6.33` vs. `6.98 m/s`) with lower overall direction MAE (`67.1°` vs. `69.6°`), while WindNinja-CFD has near-zero global bias (`−0.23 m/s`) and lower windward error. Protocol and full numbers in [docs/benchmark-windninja.md](docs/benchmark-windninja.md).
 
 ### Example maps
 
@@ -224,6 +237,22 @@ Physics checks done so far:
 - z0 is uniform per case in v1. The worldwide cases use a z0 map from land cover.
 - v1 is trained on Idaho terrain only; the worldwide model covers every continent.
 - Steady RANS has no steady solution behind the steepest slopes; there the label is an iteration average, and those cases carry most of the surrogate's error.
+
+## Roadmap
+
+### User-friendly WindNinja-style UI application
+
+The longer-term product goal is to package the trained surrogate solver into a standalone, user-friendly graphical application modeled on WindNinja, so pilots, forecasters and analysts can run CFD-grade terrain wind simulations without touching Python, OpenFOAM or the command line:
+
+- **Interactive domain selection:** pick any area on a map and fetch elevation (DEM) and land-cover roughness automatically, or load a custom GeoTIFF DEM.
+- **Simple wind setup:** specify domain-average wind speed and direction (or pull forcing from weather models) and select output heights above ground.
+- **Bundled solver (GPU or CPU):** run the trained surrogate locally in seconds (sub-second on GPU) with no external CFD installation.
+- **Interactive visualisation & export:** inspect wind vectors, speed-up, vertical velocity (`w`), turbulence (`tke`) and rotor/recirculation zones directly in the app, and export standard GIS outputs (GeoTIFF, KMZ/KML, ASCII grids).
+
+### Physics and model roadmap
+
+- Continue scaling the worldwide neutral model and evaluating against field benchmarks (Big Southern Butte vs. WindNinja-COM and WindNinja-CFD, plus additional mountain-ridge sites).
+- Build **v2** for thermally stratified flows (mountain waves, foehn, downslope windstorms, blocking); see [docs/v2-stratified-design.md](docs/v2-stratified-design.md).
 
 ## Documentation
 
