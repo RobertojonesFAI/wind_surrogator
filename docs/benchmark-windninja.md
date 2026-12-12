@@ -98,6 +98,15 @@ Evaluated on Borah over **24 stratified near-neutral 10-minute events** (`908` o
 - **Wall time per 20 × 20 km run:** `wind_surrogator` = **~0.69 s** on one L40S GPU (**62.2× faster**; `21.22 s` on 8 CPU threads) vs. `WindNinja-COM` = **~43 s** on 24 CPU cores.
 - **Interpretation:** WindNinja's conservation-of-mass solver cannot model flow separation in the wake of Big Southern Butte, producing a `+3.81 m/s` speed overprediction on lee slopes. `wind_surrogator` reduces lee-side bias by 85 % (`+0.56 m/s`) and lee-side RMSE by 23 %, and also improves ridgetop speed RMSE by `1.40 m/s`, while matching WindNinja-COM on windward slopes and the surrounding plain. Both models share a ~`+1.6–1.8 m/s` positive bias on the flat plain from selecting the strongest 10-minute `R2` windows.
 
-### Comparison B: `wind_surrogator` vs. `WindNinja-CFD` (`momentum_flag = true`, NinjaFOAM)
+### Comparison B: `wind_surrogator` (`b2_e300_last`) vs. `WindNinja-CFD` (`momentum_flag = true`, NinjaFOAM, 300 iterations)
 
-Pending execution on Borah (will be added separately once the 24 NinjaFOAM cases complete).
+| Zone | n | `wind_surrogator` RMSE (m/s) | WindNinja-CFD RMSE (m/s) | ΔRMSE (95 % CI) | `wind_surrogator` bias (m/s) | WindNinja-CFD bias (m/s) | Dir MAE (°) (sur / WN) |
+|---|---:|---:|---:|---|---:|---:|---:|
+| **All** | 908 | 4.592 | 4.571 | `+0.021` `[−0.405, +0.446]` | +1.54 | **−0.23** | **67.1** / 69.6 |
+| **Lee** | 341 | **4.325** | 4.694 | **−0.369** `[−0.751, +0.021]` | **+0.56** | −0.91 | **74.0** / 77.8 |
+| **Ridgetop** | 96 | **6.328** | 6.978 | **−0.650** `[−1.523, +0.300]` | +2.65 | −2.01 | 95.5 / **92.4** |
+| **Windward** | 317 | 4.921 | **4.265** | `+0.656` `[+0.142, +1.134]` | +2.21 | **+0.67** | **61.3** / 64.8 |
+| **Plain** | 154 | 2.845 | **2.570** | `+0.275` `[−0.029, +0.584]` | +1.61 | **+0.52** | **46.7** / 47.9 |
+
+- **Wall time per 20 × 20 km run:** `wind_surrogator` = **0.683 s median** (`0.686 s` mean) on one L40S GPU vs. `WindNinja-CFD` = **109.50 s median** (`195.26 s` mean) on 24 CPU cores (**160.4× median speedup**, **284.7× mean speedup**).
+- **Interpretation:** Across all 908 observations, `wind_surrogator` matches WindNinja's OpenFOAM momentum solver (`ΔRMSE = +0.021 m/s`, statistically indistinguishable from zero) at more than two orders of magnitude lower wall-clock cost. On lee slopes and ridgetops—where separation and rotors dominate—`wind_surrogator` improves RMSE by ~8 % and ~9 % respectively and achieves lower overall direction MAE (`67.1°` vs. `69.6°`). WindNinja-CFD has lower global bias (`−0.23` vs. `+1.54 m/s`) and lower windward RMSE (`4.265` vs. `4.921 m/s`), whereas `wind_surrogator`'s neutral log-profile rescaling from `R2` (3 m ↔ 10 m) retains a positive speed offset on windward and plain stations.
