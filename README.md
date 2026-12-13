@@ -14,22 +14,43 @@ DEM (USGS 3DEP) ─► master DEM in UTM ─► cases (centre, wind direction, z
 
 ## Status
 
-**Worldwide model** (same physics as v1, terrain from every continent, roughness map from land cover) is being trained on Borah. The dataset keeps growing on 8 CPU nodes (~110 cases per hour, from a queue of 200,000 cases); training reads frozen snapshots of it on one L40S GPU. The latest snapshot, `b2`, has ~35,200 finished cases, 29 times as many as v1 (31,645 train, 1,866 validation, 1,724 test).
+**Worldwide model** (same physics as v1, terrain from every continent, roughness map from land cover) trained on Borah. Over **75,800** worldwide OpenFOAM cases have been simulated on 8 CPU nodes (all 88k terrain crops fetched); the latest frozen training snapshot, **`b3`**, has **73,829** finished cases—61× as many as v1 and 2.1× `b2` (**66,375** train, **3,882** validation, **3,572** test; `74.7 GB` uncompressed `.tar`).
 
-Test split of `b2` (terrain blocks never used for training), model trained 300 epochs on `b2` (last epoch):
+Test split of `b3` (`n = 3,572` held-out terrain blocks never seen in training), 300-epoch `b3` models (`best.pt` / `last.pt`):
 
-| Height above ground | RMSE of u / U_in | Recirculation IoU |
-|---|---|---|
-| 10 m | 0.083 | 0.77 |
-| 50 m | 0.071 | 0.73 |
-| 100 m | 0.068 | 0.70 |
-| 200 m | 0.067 | 0.64 |
-| 400 m | 0.064 | 0.56 |
+| Height above ground | RMSE `u / U_in` (`best` / `last`) | RMSE `w / U_in` (`best` / `last`) | Recirculation IoU (`best` / `last`) | Steady RMSE `u / U_in` (`best` / `last`) |
+|---|---|---|---|---|
+| 10 m | 0.080 / **0.078** | 0.041 / **0.040** | 0.783 / **0.790** | 0.071 / **0.069** |
+| 50 m | 0.068 / **0.068** | 0.029 / **0.028** | 0.753 / **0.758** | 0.059 / **0.059** |
+| 100 m | 0.065 / **0.065** | 0.025 / **0.025** | 0.721 / **0.725** | 0.057 / **0.057** |
+| 200 m | 0.063 / 0.064 | 0.023 / 0.024 | 0.671 / **0.674** | 0.054 / 0.054 |
+| 400 m | **0.061** / 0.064 | **0.022** / 0.023 | **0.591** / 0.588 | **0.051** / 0.055 |
 
-- **Skill vs. "flat terrain": 0.958.** The numbers are not directly comparable with v1 below: these are worldwide test cases with varying roughness, v1 is Idaho validation cases with uniform roughness.
-- **Steep terrain is the hard part.** The u error at 10 m is 2–4 % with less than 400 m of relief and ~14 % above 2,500 m.
-- **A few cases dominate the error.** The 10 % of cases whose CFD never settled (label = average of an oscillating solution) make up ~44 % of the test error. On the steady cases alone the loss is 0.036, against 0.057 overall (100-epoch model; the steep-terrain figures above are from the same model).
-- **More data and more epochs both help.** On the same test cases, 29 % more cases cut the loss by 7 % at 100 epochs, and 300 epochs instead of 100 cut the u error at 10 m by 9–10 % (0.092 to 0.083 on `b2`). The validation loss picks an earlier epoch (158) as the best, but the last epoch has the lower u error on the test cases. The next snapshot will have ~45,000 cases.
+Scaling across frozen snapshots evaluated on the **same 3,572 `b3` test cases** (`3,217` steady + `355` iteration-averaged, 300 epochs each on one L40S GPU):
+
+| Model | Train cases | GPU time | Test loss | Steady loss | Median loss | Skill (all / steady) | `u` 10 m RMSE | Recirc. IoU 10 m |
+|---|---:|---:|---:|---:|---:|---|---:|---:|
+| `b1_e300` (`best.pt`) | 24,598 | ~10 h | 0.0614 | 0.0369 | 0.0080 | 0.954 / 0.964 | 0.087 | 0.765 |
+| `b2_e300` (`best.pt`) | 31,645 | ~12.9 h | 0.0577 | 0.0341 | 0.0080 | 0.957 / 0.967 | 0.087 | 0.767 |
+| `b2_e300_last` (`last.pt`) | 31,645 | ~12.9 h | 0.0575 | 0.0338 | 0.0068 | 0.957 / 0.967 | 0.084 | 0.773 |
+| **`b3_e300` (`best.pt`)** | **66,375** | ~26.7 h | **0.0501** | **0.0290** | 0.0064 | **0.963 / 0.972** | 0.080 | 0.783 |
+| `b3_e300_last` (`last.pt`) | **66,375** | ~26.7 h | 0.0804\* | 0.0618\* | **0.0055** | 0.940\* | **0.078** | **0.790** |
+
+Held-out sites and strata on the `b3` test split (`b3_e300` `best.pt` / `last.pt`):
+
+| Held-out region / stratum | n | Skill (`best` / `last`) | `u` 10 m RMSE (`best` / `last`) | Recirc. IoU 10 m (`best` / `last`) |
+|---|---:|---|---:|---:|
+| Valle de Bravo (Mexico) | 1,071 | 0.985 / **0.987** | 0.049 / **0.045** | 0.805 / **0.821** |
+| Tolmin–Kobala (Slovenia) | 7 | 0.983 / **0.986** | 0.058 / **0.051** | 0.801 / **0.819** |
+| Owens Valley (USA) | 8 | 0.990 / **0.992** | 0.064 / **0.059** | 0.692 / **0.714** |
+| Big Southern Butte (USA, CFD) | 4 | 0.918 / **0.970** | 0.009 / **0.006** | n/a |
+| Bir Billing (India) | 545 | **0.956** / 0.955 | 0.105 / **0.104** | 0.773 / **0.779** |
+| `global` (random worldwide) | 1,730 | **0.963** / 0.921\* | 0.085 / **0.084** | 0.783 / **0.788** |
+| `hard` (top 3 % slope/relief) | 207 | **0.966** / 0.965 | 0.095 / **0.092** | 0.791 / **0.798** |
+
+- **Strong scaling from `b2` to `b3`.** Doubling the training set (`31.6k → 66.4k`) cut overall test loss by **13.2 %** (`0.0577 → 0.0501`), steady-case loss by **15.0 %** (`0.0341 → 0.0290`, **skill 0.972**), and median case loss by **19.1 %** (`0.0068 → 0.0055`), while lifting steady 10 m recirculation IoU to **0.801** (`0.790` all cases).
+- **Relief breakdown (`b3_e300` `best` / `last`).** 10 m `u` RMSE drops to **1.5–3.3 %** below 400 m relief (`0.015–0.029` on `last`), **4.4–6.5 %** at 400–1,500 m, **11.1–11.2 %** at 1,500–2,500 m, and **14.3 %** above 2,500 m (`IoU = 0.751`, improved from `0.150 / 0.735` on `b2`).
+- **Oscillating cases and `best.pt` vs. `last.pt` (`*`).** The 10 % of test cases (`n = 355`) whose CFD never settled (label = average of iterations 1000–1500) still carry most of the error (`loss 0.242` vs. `0.029` steady on `b3_e300`). In `b3`, extreme-TKE (`k`) outliers in the new training cases cause `last.pt` to overfit `k` on a narrow tail of 1,500–2,500 m test cases (`worst 5 % = 73 %` of error, vs. `56 %` on `best.pt`), even though `last.pt` keeps improving `u`, `w`, recirculation IoU and median loss (`0.0055`). **`b3_e300/best.pt`** is therefore the recommended general-purpose checkpoint.
 
 Details in [docs/global.md](docs/global.md) (dataset) and [docs/hpc.md](docs/hpc.md) (training on Borah).
 
@@ -62,11 +83,12 @@ Second comparison: the same `wind_surrogator` model (`b2`, 300 epochs, `last.pt`
 | **Plain** | 154 | 2.85 | **2.57** | `+0.28` `[−0.03, +0.58]` | +1.61 | **+0.52** | **46.7** / 47.9 |
 
 - **160× faster (median) than WindNinja-CFD at matching overall accuracy.** Overall RMSE is statistically tied (`4.59` vs. `4.57 m/s`, `ΔRMSE = +0.02 m/s`, 95 % CI `[−0.41, +0.45]`), while `wind_surrogator` runs in **~0.68 s median** on one L40S GPU against **~109.5 s median** (`195.3 s` mean, **285× mean speedup**) for WindNinja-CFD on 24 CPU cores.
-- **Stronger on lee slopes and ridges; higher speed bias on windward slopes.** `wind_surrogator` reduces lee-side RMSE by ~8 % (`4.33` vs. `4.69 m/s`) and ridgetop RMSE by ~9 % (`6.33` vs. `6.98 m/s`) with lower overall direction MAE (`67.1°` vs. `69.6°`), while WindNinja-CFD has near-zero global bias (`−0.23 m/s`) and lower windward error. Protocol and full numbers in [docs/benchmark-windninja.md](docs/benchmark-windninja.md).
+- **Stronger on lee slopes and ridges; higher speed bias on windward slopes.** `wind_surrogator` reduces lee-side RMSE by ~8 % (`4.33` vs. `4.69 m/s`) and ridgetop RMSE by ~9 % (`6.33` vs. `6.98 m/s`) with lower overall direction MAE (`67.1°` vs. `69.6°`), while WindNinja-CFD has near-zero global bias (`−0.23 m/s`) and lower windward error.
+- **`b3` check (physics floor confirmed).** Evaluating **`b3_e300_last`** (`66.4k` train cases) on the same 24 field events gives statistically indistinguishable real-sensor error (**4.66 m/s** overall, **4.40 m/s** lee, **6.40 m/s** ridgetop, **67.0°** dir MAE; **0.64 s** median GPU / **14.2 s** on 8 CPU threads → **64×** vs. COM and **172× median / 295× mean** vs. CFD), even though `b3` reaches **0.6 % error** (`0.006`) against OpenFOAM on Big Southern Butte's CFD test cases. Remaining field error is therefore dominated by v1 neutral/uniform-inflow physics rather than training data volume—motivating **v2** (stratified flow) rather than further v1 dataset expansion. Protocol and full `b2`/`b3` tables in [docs/benchmark-windninja.md](docs/benchmark-windninja.md).
 
 ### Example maps
 
-The worldwide model (300 epochs on `b2`) over three flying sites, 30 × 30 km around each, for wind from N, E, S and W. Terrain is FABDEM, roughness comes from ESA WorldCover (lakes are smooth, forest is rough). Left: speed-up at 10 m above ground, with reversed flow hatched. Right: zones of reversed flow, coloured by how high above ground they reach. Neutral atmosphere only: no thermals, no stratification. Made with [tools/demo_sites.py](tools/demo_sites.py).
+The worldwide model (300 epochs on `b2`; `b3` maps follow the same pipeline) over three flying sites, 30 × 30 km around each, for wind from N, E, S and W. Terrain is FABDEM, roughness comes from ESA WorldCover (lakes are smooth, forest is rough). Left: speed-up at 10 m above ground, with reversed flow hatched. Right: zones of reversed flow, coloured by how high above ground they reach. Neutral atmosphere only: no thermals, no stratification. Made with [tools/demo_sites.py](tools/demo_sites.py).
 
 **King Mountain, Idaho, USA**: the deep rotors (200–400 m) sit in the lee of the main ridge when the wind crosses it (E or W). Wind along the ridge (N or S) leaves only small ones in the side gullies.
 

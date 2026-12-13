@@ -108,35 +108,45 @@ PROJECT=$PROJECT SNAPSHOT=b1 EXTRA_CONFIG=config/global.yaml \
   Submit each snapshot once: a second job with the same `TAG` stops instead of writing the
   same files. A snapshot only holds the cases finished when it was made; for newer cases,
   make a new one with a new `TAG`.
-- **Epochs.** `EPOCHS` defaults to 100, enough to compare snapshots; train final models
-  longer (`EPOCHS=300 RUN=<tag>_e300`). Measured on one L40 and evaluated on the same 1,724
-  test cases (the `test` split of `b2`, unseen by every model):
+- **Epochs and scaling.** `EPOCHS` defaults to 100, enough to compare snapshots; train final
+  models longer (`EPOCHS=300 RUN=<tag>_e300`). Earlier 100- vs. 300-epoch checks on `b1`/`b2`
+  (evaluated on `b2`'s 1,724 test cases) showed 300 epochs cut 10 m `u` RMSE by 9–10 %
+  (`0.096 → 0.087` on `b1`, `0.092 → 0.083` on `b2`) even while validation loss barely moved.
+  Measured on one NVIDIA L40S and evaluated on the common **`b3` test split** (**3,572** test
+  cases: 3,217 steady + 355 iteration-averaged, unseen by every model):
 
-  | Snapshot | Train cases | Epochs | GPU time | Test loss | RMSE u/U_in 10 m | Recirc. IoU 10 m |
-  |---|---|---|---|---|---|---|
-  | `b1` | 24,598 | 100 | ~3.3 h | 0.0615 | 0.096 | 0.73 |
-  | `b1` | 24,598 | 300 | ~10 h | 0.0583 | 0.087 | 0.76 |
-  | `b2` | 31,645 | 100 | ~4.2 h | 0.0571 | 0.092 | 0.75 |
-  | `b2` | 31,645 | 300, `best.pt` (epoch 158) | ~12.9 h | 0.0552 | 0.086 | 0.77 |
-  | `b2` | 31,645 | 300, `last.pt` (epoch 299) | ~12.9 h | 0.0559 | 0.083 | 0.77 |
+  | Snapshot | Train cases | Checkpoint (300 ep.) | GPU time | Test loss | Steady loss | Median loss | RMSE `u` 10 m | RMSE `k` 10 m | Recirc. IoU 10 m |
+  |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+  | `b1` | 24,598 | `b1_e300` (`best.pt`) | ~10 h | 0.0614 | 0.0369 | 0.0080 | 0.087 | 0.283 | 0.765 |
+  | `b2` | 31,645 | `b2_e300` (`best.pt`) | ~12.9 h | 0.0577 | 0.0341 | 0.0080 | 0.087 | 0.276 | 0.767 |
+  | `b2` | 31,645 | `b2_e300_last` (`last.pt`) | ~12.9 h | 0.0575 | 0.0338 | 0.0068 | 0.084 | 0.275 | 0.773 |
+  | **`b3`** | **66,375** | **`b3_e300` (`best.pt`)** | **~26.7 h** | **0.0501** | **0.0290** | 0.0064 | 0.080 | **0.260** | 0.783 |
+  | `b3` | **66,375** | `b3_e300_last` (`last.pt`) | ~26.7 h | 0.0804\* | 0.0618\* | **0.0055** | **0.078** | 0.340\* | **0.790** |
 
-  More cases and more epochs both help. The validation loss printed during training hardly
-  moved past 100 epochs (0.320 to 0.316 on `b1`) while the test error of u at 10 m fell by
-  9 %. `best.pt` is the epoch with the lowest validation loss, which a few extreme
-  validation cases decide: on `b2` it was epoch 158, yet the last epoch has a lower u, w
-  and recirculation error at every height (only k and the total loss are slightly worse).
-  To evaluate the last epoch, copy `last.pt` as `best.pt` into a folder of its own under
-  `checkpoints/` once training has ended, and name that folder in `RUNS`. Compare models on a
-  common test split, not with the validation loss:
+  - **Sizing `b3` on L40S:** `b3` (`73,829` samples: `67 GB` train + `4.0 GB` val + `3.7 GB`
+    test = `74.7 GB`) unpacks to `/tmp` in ~5 min (requires `≥ 80 GB` free in `$TMPDIR`), runs
+    at ~`319–320 s/epoch` (~`26.7 h` for 300 epochs), and needs `-t 2-00:00:00` (exceeding the
+    script's 1-day default).
+  - **`best.pt` vs. `last.pt` (`*`):** On `b2`, `last.pt` improved `u`, `w` and recirculation
+    everywhere without hurting `k`. On `b3`, `last.pt` still improves `u` (`0.078` all / `0.069`
+    steady), recirculation IoU (`0.790` all / `0.801` steady) and median case loss (`0.0055`),
+    but extreme-TKE (`k`) outliers in the `b3` training set cause `last.pt` to overfit `k` on a
+    small tail of 1,500–2,500 m test cases (`worst 5 % = 73 %` of error, vs. `56 %` on
+    `best.pt`). Use **`b3_e300/best.pt`** as the balanced default checkpoint; filter or clip
+    extreme-`k` training outliers before training wider or future models.
+  - To evaluate the last epoch, copy `last.pt` as `best.pt` into a folder of its own under
+    `checkpoints/` once training has ended, and name that folder in `RUNS`. Compare models on a
+    common test split, not with the validation loss:
 
   ```bash
-  PROJECT=$PROJECT SNAPSHOT=b2 RUNS="b1_e300 b2" EXTRA_CONFIG=config/global.yaml \
-    sbatch -p gpu hpc/evaluate_gpu.slurm
+  PROJECT=$PROJECT SNAPSHOT=b3 RUNS="b1_e300 b2_e300 b2_e300_last b3_e300 b3_e300_last" \
+    EXTRA_CONFIG=config/global.yaml sbatch -p gpu-l40 --gres=gpu:L40:1 hpc/evaluate_gpu.slurm
   ```
 
   Use the newest snapshot: its test split contains the older snapshots' test cases.
-  Steep terrain is the hard part: with more than 2,500 m of relief the u error at 10 m is
-  ~14 %, against 2–4 % below 400 m.
+  Steep terrain remains the hardest regime: on `b3_e300`, 10 m `u` RMSE is `1.5–3.3 %` below
+  400 m of relief, `4.4–6.5 %` at 400–1,500 m, `11.1–11.2 %` at 1,500–2,500 m, and `14.3 %`
+  above 2,500 m (`recirc IoU = 0.751`).
 - **Backup / Colab.** The snapshot `.tar` files are the copy for Google Drive
   (`rclone copy $PROJECT/snapshots/b1 gdrive:windsurrogate/global/snapshots/b1 -P`). On
   Colab, copy them to local disk and extract them there instead of copying single files.
