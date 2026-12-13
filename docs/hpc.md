@@ -147,6 +147,10 @@ PROJECT=$PROJECT SNAPSHOT=b1 EXTRA_CONFIG=config/global.yaml \
   Steep terrain remains the hardest regime: on `b3_e300`, 10 m `u` RMSE is `1.5–3.3 %` below
   400 m of relief, `4.4–6.5 %` at 400–1,500 m, `11.1–11.2 %` at 1,500–2,500 m, and `14.3 %`
   above 2,500 m (`recirc IoU = 0.751`).
+
+  ![Worldwide model scaling from b1 to b3 and relief breakdown](figures/b3_scaling.png)
+
+  ![Worldwide b3 accuracy across altitude and held-out flying sites](figures/b3_sites_and_heights.png)
 - **Backup / Colab.** The snapshot `.tar` files are the copy for Google Drive
   (`rclone copy $PROJECT/snapshots/b1 gdrive:windsurrogate/global/snapshots/b1 -P`). On
   Colab, copy them to local disk and extract them there instead of copying single files.

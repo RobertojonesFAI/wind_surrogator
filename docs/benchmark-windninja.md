@@ -87,6 +87,8 @@ Outputs in `$PROJECT/bench_bsb/report/`:
 
 Evaluated on Borah over **24 stratified near-neutral 10-minute events** (`908` observations across `56` 3-m campaign sensors; `R2` excluded as inflow reference; nearest training case `26.9 km` away across `176,508` training cases) on the common 20 × 20 km UTM 12N domain at 50 m resolution.
 
+![Big Southern Butte field benchmark against WindNinja-COM and WindNinja-CFD](figures/bsb_windninja_comparison.png)
+
 ### Comparison A: `wind_surrogator` (`b2_e300_last`) vs. `WindNinja-COM` (`momentum_flag = false`)
 
 | Zone | n | `wind_surrogator` RMSE (m/s) | WindNinja-COM RMSE (m/s) | ΔRMSE (95 % CI) | `wind_surrogator` bias (m/s) | WindNinja-COM bias (m/s) | Speed-up RMSE (sur / WN) | Dir MAE (°) (sur / WN) |
