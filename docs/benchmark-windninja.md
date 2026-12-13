@@ -36,6 +36,8 @@ sbatch -p short -J pull_wn -c 4 --mem=16G -t 00:45:00 \
 
 *(On systems with `--fakeroot`, running `bash hpc/setup_windninja.sh` without `DOCKER_URI` builds `hpc/windninja.def` directly from upstream `firelab/windninja`.)*
 
+> **Borah permission note (`ekeenan/windninja-momentum:latest`):** That prebuilt Docker image leaves OpenFOAM-2.2.0 config/header files (e.g., `/opt/src/OpenFOAM/OpenFOAM-2.2.0/etc/controlDict`, mode `0640`) and the precompiled NinjaFOAM artefacts (`/root/OpenFOAM/-2.2.0/platforms/linux64GccDPOpt/{bin/applyInit,lib/libWindNinja.so}`) unreadable to non-root users in Apptainer, causing `blockMesh()` or `wmake` to fail with `Permission denied`. On Borah (without root), unpack the SIF once on a `-p short` node with `apptainer build --sandbox --fix-perms`, run `chmod -R a+rX` on `/opt/src/OpenFOAM/OpenFOAM-2.2.0` and `/opt/src/windninja`, copy `applyInit` and `libWindNinja.so` into `OpenFOAM-2.2.0/platforms/linux64GccDPOpt/{bin,lib}` (keeping `chmod -R a+rX` so `lib/dummy` and `lib/openmpi-1.6.3` stay traversable), repack with `apptainer build --force $PROJECT/containers/windninja_fixed.sif`, and pass `SIF=$PROJECT/containers/windninja_fixed.sif` to `hpc/benchmark_windninja.slurm`.
+
 ### 2. Fetch terrain and Zenodo observations (login node)
 
 ```bash
@@ -110,3 +112,18 @@ Evaluated on Borah over **24 stratified near-neutral 10-minute events** (`908` o
 
 - **Wall time per 20 × 20 km run:** `wind_surrogator` = **0.683 s median** (`0.686 s` mean) on one L40S GPU vs. `WindNinja-CFD` = **109.50 s median** (`195.26 s` mean) on 24 CPU cores (**160.4× median speedup**, **284.7× mean speedup**).
 - **Interpretation:** Across all 908 observations, `wind_surrogator` matches WindNinja's OpenFOAM momentum solver (`ΔRMSE = +0.021 m/s`, statistically indistinguishable from zero) at more than two orders of magnitude lower wall-clock cost. On lee slopes and ridgetops—where separation and rotors dominate—`wind_surrogator` improves RMSE by ~8 % and ~9 % respectively and achieves lower overall direction MAE (`67.1°` vs. `69.6°`). WindNinja-CFD has lower global bias (`−0.23` vs. `+1.54 m/s`) and lower windward RMSE (`4.265` vs. `4.921 m/s`), whereas `wind_surrogator`'s neutral log-profile rescaling from `R2` (3 m ↔ 10 m) retains a positive speed offset on windward and plain stations.
+
+### Scaling check on Big Southern Butte: `b3_e300_last` (66,375 train cases)
+
+Re-running `MODE=surrogate` with **`b3_e300_last`** against the exact same saved WindNinja-COM and WindNinja-CFD predictions (`n = 908`, 24 events):
+
+| Zone | n | `b3_e300_last` RMSE (m/s) | vs. WindNinja-COM ΔRMSE (95 % CI) | vs. WindNinja-CFD ΔRMSE (95 % CI) | `b3` bias (m/s) | Dir MAE (°) (`b3` / COM / CFD) |
+|---|---:|---:|---|---|---:|---|
+| **All** | 908 | 4.656 | **−0.586** `[−0.873, −0.323]` | `+0.085` `[−0.349, +0.510]` | +1.59 | 67.0 / 66.0 / 69.6 |
+| **Lee** | 341 | **4.400** | **−1.214** `[−1.808, −0.637]` | **−0.295** `[−0.706, +0.122]` | +0.63 | 74.8 / 69.6 / 77.8 |
+| **Ridgetop** | 96 | **6.398** | **−1.334** `[−1.921, −0.785]` | **−0.580** `[−1.536, +0.440]` | +2.62 | **92.7** / 100.4 / 92.4 |
+| **Windward** | 317 | 4.989 | `+0.235` `[−0.053, +0.498]` | `+0.725` `[+0.211, +1.206]` | +2.30 | 61.3 / 61.7 / 64.8 |
+| **Plain** | 154 | 2.864 | `−0.037` `[−0.143, +0.060]` | `+0.294` `[−0.014, +0.603]` | +1.63 | 46.4 / 45.6 / 47.9 |
+
+- **Wall time (`b3_e300_last`):** **0.635 s median** (`0.662 s` mean) on one L40S GPU and **14.20 s** on 8 CPU threads (**64.4×** faster than WindNinja-COM; **172.4× median / 294.8× mean** faster than WindNinja-CFD).
+- **Takeaway (v1 physics saturation):** Although `b3` cut worldwide CFD test loss by 13–15 % over `b2` and achieved **`rmse_u_10m = 0.006`** (0.6 % error vs. OpenFOAM) on Big Southern Butte's CFD test cases, real 3-m field RMSE is statistically unchanged (`4.656` vs. `4.592 m/s` for `b2` and `4.571 m/s` for WindNinja-CFD; ridgetop direction MAE improved from `95.5°` to `92.7°`). This confirms that the surrogate has already converged to the v1 neutral RANS physics at Big Southern Butte, and further field-accuracy gains require **v2** (thermal stratification and non-uniform inflow) rather than additional v1 training cases.
