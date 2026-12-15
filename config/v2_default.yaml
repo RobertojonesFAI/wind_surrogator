@@ -1,0 +1,92 @@
+# Default configuration for wind_surrogator v2 (dry stratified Boussinesq flow).
+# Completely independent of v1 (config/default.yaml). Merge extra YAMLs or --set
+# overrides via windsurrogate.v2.load_v2_config().
+
+project_dir: ./runs/v2_stratified
+
+geometry:
+  is_2d: false                        # true: ny=1 with 'empty' sides; false: 3D with 'symmetry' sides
+  dx: 100.0                           # horizontal cell size in the fine region (m)
+  fine_x_min: -12800.0                # fine-mesh bounds in rotated wind frame (m)
+  fine_x_max: 12800.0
+  fine_y_min: -12800.0                # ignored when is_2d=true
+  fine_y_max: 12800.0
+  buf_upwind_m: 12000.0               # stretched horizontal buffer outside fine region (m)
+  buf_downwind_m: 16000.0
+  buf_lateral_m: 10000.0              # ignored when is_2d=true
+  growth: 1.15                        # horizontal cell stretching ratio
+  max_cell_m: 800.0                   # max horizontal cell size in buffer (m)
+  nz: 64                              # vertical cell count
+  first_cell_m: 10.0                  # first cell height above ground (m)
+  max_dz_m: 300.0                     # cap vertical cell thickness aloft to resolve waves (null = pure geometric)
+  domain_top_m: 14000.0               # flat domain lid height above base (m)
+  vertical_coord: sleve               # sleve (Schar et al. 2002) | sigma (linear)
+  sleve_s1_m: 4500.0                  # decay scale for smooth large-scale terrain h1 (m)
+  sleve_s2_m: 1500.0                  # decay scale for fine-scale terrain h2 (m)
+  sleve_filter_m: 2500.0              # Gaussian filter sigma separating h1 and h2 (m)
+
+flow:
+  Uref: 10.0                          # representative free-stream wind speed (m/s)
+  Zref: 100.0                         # reference height (m)
+  z_bl_m: 1000.0                      # ABL depth for capped log inflow profile (m)
+  TRef: 300.0                         # reference potential temperature (K)
+  beta: 0.0033333333333333335         # thermal expansion coefficient 1 / TRef (1/K)
+  g: 9.81                             # gravitational acceleration (m/s^2)
+  nu: 1.5e-05                         # laminar kinematic viscosity (m^2/s)
+  Pr: 0.7                             # laminar Prandtl number
+  Prt: 0.85                           # turbulent Prandtl number
+  kappa: 0.40                         # von Karman constant
+  Cmu: 0.09
+  turbulence_model: kEpsilon          # laminar | kEpsilon | kOmegaSST
+  buoyancy_turb_source: true          # include OpenFOAM atmBuoyancyTurbSource in fvOptions
+  buoyancy_rho_field: rhok            # density field name for atmBuoyancyTurbSource (rhok for Boussinesq)
+  Lmax: 80.0                          # Blackadar / atmBuoyancyTurbSource max mixing length (m)
+  ground_bc: noSlip                   # noSlip (ABL) | slip (Tier-1 inviscid analytical benchmarks)
+  z0: 0.1                             # default uniform ground roughness when ground_bc=noSlip (m)
+
+sponge:
+  enabled: true
+  top_start_frac: 0.55                # start upper Rayleigh sponge at top_start_frac * domain_top_m
+  outlet_width_m: 0.0                 # >0 adds a sin^2 sponge over the last outlet_width_m before outlet
+  tau_max: 0.01                       # peak Rayleigh damping rate (1/s)
+  damp_U: true                        # damp U -> U_bg(z)
+  damp_T: true                        # damp T -> T_bg(z)
+
+solver:
+  mode: steady                        # steady (buoyantBoussinesqSimpleFoam) | transient (buoyantBoussinesqPimpleFoam)
+  # Steady (SIMPLE) settings
+  max_iter: 2000
+  min_iter: 400
+  avg_start_iter: 1200
+  conv_tol: 3.0e-3                    # max probe U change / Uref over conv_window
+  conv_tol_T: 5.0e-2                  # max probe T change (K) over conv_window
+  conv_window: 200
+  conv_poll_seconds: 10
+  residual_p_rgh: 1.0e-5
+  residual_U: 1.0e-7
+  residual_T: 1.0e-7
+  residual_turb: 1.0e-7
+  # Transient (PIMPLE) settings
+  end_time_s: 3600.0                  # total simulated physical time (s)
+  spinup_s: 1800.0                    # start fieldAverage after spinup_s (s)
+  delta_t_s: 2.0                      # initial time step (s)
+  max_co: 0.9                         # max Courant number with adjustTimeStep=yes
+  max_delta_t_s: 15.0
+  n_outer_correctors: 2
+  n_correctors: 2
+  write_interval_s: 600.0
+  # Execution settings
+  procs_per_case: 4                   # MPI ranks via decomposePar + mpirun (1 = serial)
+  non_orth_correctors: auto           # auto: 0/1/2 from checkMesh max non-orthogonality
+  timeout_hours: 4.0
+  safe_retry: true
+  keep_failed_cases: false
+  activate: >-
+    export MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-$HOME/mamba}" &&
+    eval "$("$HOME/bin/micromamba" shell hook -s bash)" &&
+    micromamba activate foam
+
+output:
+  heights_agl: [10, 50, 100, 200, 400, 800, 1500, 3000, 5000]
+  work_dir: /tmp/windsurrogate_v2_work
+  float16: false

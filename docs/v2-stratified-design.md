@@ -1,6 +1,6 @@
 # v2 design: stratified flow
 
-Status: **draft for discussion**. Nothing here is implemented yet; v1 ([design-v1.md](design-v1.md)) remains the baseline.
+Status: **Phase F0 locked; Phase F1 prototype & analytical benchmark suite implemented** (ready for Borah F1 validation). `v1` ([design-v1.md](design-v1.md)) remains completely untouched as the neutral baseline; all `v2` code is isolated under `windsurrogate/v2/` with `config/v2_default.yaml`.
 
 ## 1. Goal
 
@@ -26,11 +26,13 @@ v1 also removes wind speed by normalisation (U ∝ Uref). With stratification th
 ## 3. Physics and solver
 
 - **Equations:** incompressible RANS with the Boussinesq approximation and potential temperature θ as a transported scalar.
-  - The openfoam.com v2312 API documents `buoyantBoussinesqSimpleFoam` and `buoyantBoussinesqPimpleFoam`. **Check that they are still in v2412** (`which buoyantBoussinesqPimpleFoam` in the conda env).
+  - **Verified on Borah (`OpenFOAM v2412`, `foam` env):** `buoyantBoussinesqSimpleFoam`, `buoyantBoussinesqPimpleFoam`, `mpirun`, `wmake`, `g++`, and `atmBuoyancyTurbSource` (in `libatmosphericModels.so`) are all present (`hpc/v2_probe.sh`).
+  - **Hydrostatic `p_rgh` balance:** for any background $\theta_{\text{bg}}(z)$, `windsurrogate/v2/profiles.py` initializes `0/p_rgh` and the `outlet` boundary to the exact hydrostatic modified pressure $p_{\text{rgh,bg}}(z) = g\beta\big[\int_0^z (\theta_{\text{bg}}(z') - T_{\text{ref}})\,dz' - z(\theta_{\text{bg}}(z) - T_{\text{ref}})\big]$, eliminating startup hydrostatic shocks.
   - Precedent: NREL's SOWFA is an OpenFOAM-based atmospheric boundary layer solver with stability.
-- **Turbulence:** k-ε with buoyancy production and destruction. The openfoam.com ABL module provides the `atmBuoyancyTurbSource` fvOption. Compare with k-ω SST in the pilot.
-- **Inflow:** U(z), direction and θ(z) profiles taken from ERA5 (§6), including inversions.
-- **Top and outflow:** a **Rayleigh damping layer** (sponge) in the upper third of the domain and near the outlet, so waves are not reflected. If v2412 has no ready-made option, implement it as a coded fvOption.
+- **Turbulence:** k-ε with buoyancy production and destruction (`atmBuoyancyTurbSource` with `rho rhok` in `constant/fvOptions`). Compared against `k-ω SST` in F1 (`durran_jump`) and F2.
+- **Inflow:** U(z), direction and θ(z) profiles written directly as face-ordered `nonuniform` patch lists (reusing `v1`'s `writeCellCentres` face-mapping trick on `inlet` and `outlet`), supporting constant-$N$, two-layer inversions (F1), and arbitrary ERA5 soundings (F2+) without compiling custom BCs.
+- **Top and outflow:** `openfoam.com` v2412 `libfvOptions.so` provides `acousticDampingSource` only (no `verticalDamping`), so `windsurrogate/v2/sponge.py` implements a semi-implicit $\sin^2$ **Rayleigh damping layer** (`vectorCodedSource` on `U` + `scalarCodedSource` on `T`, relaxing to MPI-decomposable `0/U_bg` and `0/T_bg` via `0/tauSponge`) in the upper domain and optional outlet buffer.
+- **Vertical coordinate:** supports both **SLEVE** (Schär et al. 2002, exponential decay of fine-scale terrain aloft) and linear sigma (`windsurrogate/v2/mesh.py`), benchmarked head-to-head in F1 (`schar`).
 - **Steady or transient:**
   - Clearly Fr > 1.5 or Fr < 0.5: try steady (SIMPLE), with the v1 probe-based stopping rule.
   - Fr ≈ 0.5–1.5 (jumps, rotors): transient (PIMPLE). Store the time mean plus the standard deviation or maximum, which gives rotor turbulence and gusts.
@@ -116,8 +118,8 @@ For near-ground detail, v2 is combined with v1: the v1 prediction (or a 30 m ver
 
 | Phase | Work | Exit criterion |
 |---|---|---|
-| F0 | Close the open decisions in §10 | This document agreed |
-| F1 | Stratified solver prototype + 2D/3D benchmarks (§7.1) | Reproduces the three Fr regimes and the analytical wave solution |
+| F0 | Close the open decisions in §10 + Borah OpenFOAM v2412 probe (`hpc/v2_probe.sh`) | **Done:** dry Boussinesq scope, isolated `windsurrogate/v2/` package, v2412 binaries & libs verified on Borah |
+| F1 | Stratified solver prototype (`windsurrogate/v2/`) + 2D/3D benchmarks (`tools/run_v2_benchmarks.py`, `hpc/v2_benchmarks.slurm`) | **Code implemented;** run on Borah and pass `sponge_decay`, `flat`, `agnesi`, `schar`, `hunt_snyder`, `durran_jump` |
 | F2 | Pilot of 50–100 real cases across regimes | Measured cost per case; steady/transient threshold; fixed domain size |
 | F3 | Sampling pipeline: terrain descriptors + ERA5 profiles + case list | Even coverage across terrain classes and Fr |
 | F4 | Production runs | ≥ 85 % of cases converged |
