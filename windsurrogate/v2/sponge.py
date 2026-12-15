@@ -95,6 +95,7 @@ def _coded_sponge_block(name: str, field: str, bg_field: str, is_vector: bool) -
 
         codeInclude
         #{{
+            #include "fvCFD.H"
             #include "fvmSup.H"
         #}};
 

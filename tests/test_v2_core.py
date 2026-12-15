@@ -272,9 +272,11 @@ def test_write_v2_case_dry_run(tmp_path: Path, is_2d: bool, mode: str, turb: str
     else:
         assert (case_dir / "0/k").exists()
         assert (case_dir / ("0/omega" if turb == "kOmegaSST" else "0/epsilon")).exists()
+    fv_sol = (case_dir / "system/fvSolution").read_text()
+    assert '$"' not in fv_sol, "OpenFOAM cannot expand $ macros on quoted regex keys"
     if mode == "transient":
         assert "buoyantBoussinesqPimpleFoam" in (case_dir / "system/controlDict").read_text()
-        assert "PIMPLE" in (case_dir / "system/fvSolution").read_text()
+        assert "PIMPLE" in fv_sol
     else:
         assert "buoyantBoussinesqSimpleFoam" in (case_dir / "system/controlDict").read_text()
 

@@ -146,7 +146,9 @@ solvers
     }}
     "(U|T{turb_pat})Final"
     {{
-        $"(U|T{turb_pat})";
+        solver          smoothSolver;
+        smoother        symGaussSeidel;
+        tolerance       1e-8;
         relTol          0;
     }}
 }}
